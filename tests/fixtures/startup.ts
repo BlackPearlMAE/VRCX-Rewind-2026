@@ -15,3 +15,9 @@ export async function dismissImageRecommendation(page: Page): Promise<void> {
     await dialog.waitFor({ state: 'hidden' });
   }
 }
+
+/** Enter the demo using the current image preference. */
+export async function startDemo(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Continue (with|without) images$/ }).click();
+}

@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
-import { enterSite } from '../fixtures/startup';
+import { enterSite, startDemo } from '../fixtures/startup';
 
 async function seek(track: Locator, time: number): Promise<void> {
   await track.evaluate((audio: HTMLAudioElement, time) => {
@@ -32,7 +32,7 @@ for (const duringCrossfade of [false, true]) {
       await seek(first, 219.8);
       await expect.poll(() => loop.evaluate((audio: HTMLAudioElement) => audio.paused)).toBe(false);
     }
-    await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+    await startDemo(page);
     await expect(page.locator('.landing')).toBeHidden();
     const current = duringCrossfade ? loop : first;
     if (duringCrossfade) {
@@ -85,7 +85,7 @@ test('returning to the menu during a transition keeps the transition and song tw
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await enterSite(page);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   const first = page.locator('audio').nth(0);
   const second = page.locator('audio').nth(2);
   await seek(first, 215.4289);
@@ -105,7 +105,7 @@ test('leaving after the approved entry waits for the next beat', async ({ page }
   const second = page.locator('audio').nth(2);
   await seek(first, 216);
   await expect(second).toHaveJSProperty('paused', true);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await expect.poll(() => second.evaluate((audio: HTMLAudioElement) => audio.paused)).toBe(false);
   expect(await second.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeLessThan(1);
 });
@@ -114,7 +114,7 @@ test('missed crossfades advance through the playlist instead of repeating song t
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await enterSite(page);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   for (const [outgoingIndex, incomingIndex] of [[0, 2], [2, 3], [3, 0]]) {
     await page.locator('audio').nth(outgoingIndex).evaluate((audio: HTMLAudioElement) => {
       audio.pause();
@@ -130,7 +130,7 @@ test('an unavailable third song is skipped without breaking the rotation', async
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await enterSite(page);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   const first = page.locator('audio').nth(0);
   const second = page.locator('audio').nth(2);
   await seek(first, 215.4289);

@@ -61,7 +61,7 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
           <p class="import-status" role="status" aria-live="polite"></p>
         </div>
         <div class="landing-options">
-          <div class="demo-action"><button class="demo-button" type="button">Try demo</button></div>
+          <div class="demo-action"><button class="demo-button" type="button" aria-haspopup="dialog" aria-controls="image-recommendation-dialog">Try demo</button></div>
           <div class="image-permission image-permission-tooltip">
             <label class="image-permission-label" for="allow-vrchat-images">
               <input id="allow-vrchat-images" type="checkbox" role="switch" aria-describedby="image-permission-help" autocomplete="off">
@@ -125,7 +125,9 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
       </div>
     </section>
     <dialog class="path-help-dialog" id="path-help-dialog" aria-labelledby="path-help-title" aria-describedby="path-help-description">
-      <button class="dialog-close" type="button" aria-label="Close database help">&#215;</button>
+      <button class="dialog-close" type="button" aria-label="Close database help">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+      </button>
       <h2 id="path-help-title">Find your VRCX database</h2>
       <p id="path-help-description"><code>%AppData%</code> is a Windows shortcut to your account's application-data folder. The full file path on the main page lets you select your database without browsing through folders.</p>
       <ol class="folder-steps">
@@ -194,7 +196,6 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
   }
   onVRChatImagesChange(syncImagePermission);
   syncImagePermission();
-  imageDialogContinue.addEventListener('click', () => imageDialog.close());
 
   const title = createTitle('VRCX REWIND 2026', {}, 'h1');
   title.id = 'landing-title';
@@ -536,9 +537,13 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
     if (!prepared && !running) startBackground();
     startRecap();
   });
-  demoButton.addEventListener('click', () => {
-    setSource('demo');
-    startRecap();
+  demoButton.addEventListener('click', () => openImageRecommendation('demo'));
+  imageDialogContinue.addEventListener('click', () => {
+    imageDialog.close();
+    if (imageRecommendationSource === 'demo') {
+      setSource('demo');
+      startRecap();
+    }
   });
   function startRecap() {
     opening.prepareAudio();
@@ -682,15 +687,20 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
   }
   let selectionRevision = 0;
   let recommendedRevision = -1;
-  function showImageRecommendation(): void {
-    if (!selectedFile || button.dataset.state !== 'ready' || getVRChatImagesAllowed() || recommendedRevision === selectionRevision || imageDialog.open || helpDialog.open) return;
-    recommendedRevision = selectionRevision;
+  let imageRecommendationSource: 'file' | 'demo' = 'file';
+  function openImageRecommendation(source: 'file' | 'demo'): void {
+    imageRecommendationSource = source;
     syncImagePermission();
     imageDialog.showModal();
   }
+  function showImageRecommendation(): void {
+    if (!selectedFile || button.dataset.state !== 'ready' || getVRChatImagesAllowed() || recommendedRevision === selectionRevision || imageDialog.open || helpDialog.open) return;
+    recommendedRevision = selectionRevision;
+    openImageRecommendation('file');
+  }
   helpDialog.addEventListener('close', showImageRecommendation);
   imageDialog.addEventListener('close', () => {
-    if (imageDialog.open || button.dataset.state !== 'ready' || !selectedFile) return;
+    if (imageDialog.open || imageRecommendationSource === 'demo' || button.dataset.state !== 'ready' || !selectedFile) return;
     (button.disabled ? accountSelect : button).focus({ preventScroll: true });
   });
   function resetSelection(message: string): void {

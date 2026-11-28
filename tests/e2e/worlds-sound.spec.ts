@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enterSite } from '../fixtures/startup';
+import { enterSite, startDemo } from '../fixtures/startup';
 
 async function start(page: import('@playwright/test').Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -12,7 +12,7 @@ async function start(page: import('@playwright/test').Page) {
   });
   await page.goto('/');
   await enterSite(page);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await expect(page.locator('.story-page[aria-labelledby=story-title]')).toBeFocused();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 }

@@ -412,7 +412,7 @@ html.has-help-dialog { overflow: hidden; }
 .path-help-dialog li + li { margin-top: .8rem; }
 .path-help-dialog kbd { padding: .1rem .3rem; border: 1px solid #5a6560; border-radius: .2rem; background: #343b38; font-size: .875rem; }
 :is(.path-help-dialog, .image-recommendation-dialog) .dialog-note { color: #aebbb5; font-size: .875rem; }
-.dialog-close { position: absolute; top: .75rem; right: .75rem; width: 2rem; height: 2rem; border: 0; border-radius: .3rem; background: transparent; color: #b9c6bf; font-size: 1.75rem; cursor: pointer; }
+.dialog-close { position: absolute; top: .75rem; right: .75rem; display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: .3rem; background: transparent; color: #b9c6bf; cursor: pointer; }
 .dialog-close:hover { background: #ffffff0a; color: #fff; }
 .dialog-done { padding: .65rem 1.25rem; border: 1px solid #697c73; border-radius: .4rem; background: #394a42; color: #e4f3eb; font-weight: 700; cursor: pointer; }
 .dialog-done:hover { background: #435b4f; }
@@ -1499,6 +1499,7 @@ body > .exclusion-flight { position: fixed; z-index: 1000; pointer-events: none;
 .is-recap-active .story-heading h2 { font-size: clamp(2rem, min(6dvh, 4.5vw), 6rem); line-height: 1.2; }
 .is-recap-active .story-disclaimer { margin-top: clamp(.75rem, 1.8dvh, 1.5rem); font-size: clamp(1rem, min(1.6dvh, 1.3vw), 1.25rem); }
 .is-recap-active :is(.friends-exclusion-intro, .worlds-exclusion-intro) { margin-top: clamp(1rem, 2dvh, 1.75rem); padding: .75rem 1rem; }
+.is-recap-active .worlds-story .worlds-exclusion-intro { margin-top: clamp(2.25rem, 5dvh, 4rem); }
 .is-recap-active .exclusion-intro-caption { font-size: clamp(1.25rem, 2dvh, 1.75rem); }
 .is-recap-active .end-share-button { margin-top: clamp(1rem, 2dvh, 2rem); }
 

@@ -1,4 +1,4 @@
-import { enterSite } from '../fixtures/startup';
+import { enterSite, startDemo } from '../fixtures/startup';
 import { test, expect } from '@playwright/test';
 
 for (const width of [1920, 390]) {
@@ -14,7 +14,7 @@ for (const width of [1920, 390]) {
       };
     });
     await page.goto('/'); await enterSite(page);
-    await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+    await startDemo(page);
     await expect(page.locator('.slice-transition')).toHaveCount(0);
     const story = page.locator('[aria-labelledby=story-title]');
     const opening = page.locator('[aria-labelledby=opening-title]');

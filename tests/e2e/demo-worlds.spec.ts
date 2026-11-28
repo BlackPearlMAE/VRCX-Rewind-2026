@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import initSqlJs from 'sql.js';
-import { enterSite, dismissImageRecommendation } from '../fixtures/startup';
+import { enterSite, dismissImageRecommendation, startDemo } from '../fixtures/startup';
 import { databaseFixture } from '../fixtures/database';
 import { savedWorldsDemo } from '../../src/data/worlds-demo';
 
@@ -10,7 +10,7 @@ test('demo world lists match import sizes and fit the recap with and without art
   const requests: string[] = [];
   await page.route('https://api.vrchat.cloud/**', async route => { requests.push(route.request().url()); await route.fulfill({status:200,contentType:'image/png',headers:{'access-control-allow-origin':'*'},body:picture}); });
   await page.goto('/'); await enterSite(page);
-  await page.getByRole('button',{name:'Try demo',exact:true}).click();
+  await startDemo(page);
   const cases = [['discoveries','New worlds discovered',5],['owned','Your instances',5],['visits','Your most visited worlds',10],['time','Where you spent your time',10]] as const;
   for (const images of [false,true]) {
     if (images) {
@@ -62,7 +62,7 @@ test('a world thumbnail hides one world from rankings and Share while preserving
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await enterSite(page);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await page.getByRole('button', { name: 'Go to Your worlds', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   const exercise = page.locator('.worlds-exclusion-intro');

@@ -1,5 +1,5 @@
 import { savedTimePlayedDemo } from '../../src/data/timeline-demo';
-import { enterSite, dismissImageRecommendation } from '../fixtures/startup';
+import { enterSite, dismissImageRecommendation, startDemo } from '../fixtures/startup';
 import { test, expect } from '@playwright/test';
 import { databaseFixture } from '../fixtures/database';
 
@@ -19,7 +19,7 @@ test('saved hours demo opens offline without a database without a header badge',
   page.on('request', request => requests.push(request.url()));
   let filePickers = 0;
   page.on('filechooser', () => filePickers++);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await expect(page.locator('.story-page:not([hidden])')).toBeFocused();
   await expect(page.locator('.recap-chrome .demo-badge')).toHaveCount(0);
   await page.keyboard.press('Space');
@@ -41,7 +41,7 @@ test('crowded streak counts stay next to their bars as the demo resizes', async 
   await page.setViewportSize({ width: 2560, height: 1080 });
   await page.goto('/');
   await enterSite(page);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await page.getByRole('button', { name: 'Go to Longest streak of days played', exact: true }).click();
 
   const chart = page.locator('.streak-timeline');
@@ -74,7 +74,7 @@ test('demo and imported totals remain separate when switching sources on mobile'
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await enterSite(page);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await page.getByRole('button', { name: 'Next page', exact: true }).click();
   await expect(page.locator('.opening-content .opening-number')).toHaveText(demoHeadline);
   await page.screenshot({ path: 'test-results/demo-hours-mobile.png' });
@@ -88,7 +88,7 @@ test('demo and imported totals remain separate when switching sources on mobile'
   await expect(page.locator('.recap-chrome .demo-badge')).toBeHidden();
   await page.getByRole('button', { name: 'Back to start' }).click();
   await page.getByRole('button', { name: 'Choose a new database', exact: true }).click();
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await page.getByRole('button', { name: 'Next page', exact: true }).click();
   await expect(page.locator('.opening-content .opening-number')).toHaveText(demoHeadline);
   await expect(page.locator('.recap-chrome .demo-badge')).toHaveCount(0);

@@ -45,19 +45,28 @@ test('Instructions starts glowing after 30 seconds on the landing page and stops
   await expect(instructions).toHaveCSS('animation-name', 'none');
 });
 
-test('folder help fits mobile and closes using its close button', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
-  await enterSite(page);
-  await page.getByRole('button', { name: 'Instructions' }).click();
-  const modal = page.getByRole('dialog');
-  const box = await modal.boundingBox();
-  expect(box!.x).toBeGreaterThanOrEqual(0);
-  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
-  await modal.screenshot({ path: 'test-results/path-help-mobile.png' });
-  await page.getByRole('button', { name: 'Close database help' }).click();
-  await expect(modal).not.toBeVisible();
-});
+for (const width of [390, 1920]) {
+  test(`folder help fits ${width}px and its close icon is centered`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    await enterSite(page);
+    await page.getByRole('button', { name: 'Instructions' }).click();
+    const modal = page.getByRole('dialog');
+    const box = await modal.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+
+    const close = modal.getByRole('button', { name: 'Close database help' });
+    const button = (await close.boundingBox())!;
+    const icon = (await close.locator('svg').boundingBox())!;
+    expect(icon.x + icon.width / 2).toBeCloseTo(button.x + button.width / 2, 0);
+    expect(icon.y + icon.height / 2).toBeCloseTo(button.y + button.height / 2, 0);
+
+    if (width === 390) await modal.screenshot({ path: 'test-results/path-help-mobile.png' });
+    await close.click();
+    await expect(modal).not.toBeVisible();
+  });
+}
 
 test('file-name illustration demonstrates pasting once scrolled into view', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });

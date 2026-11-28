@@ -1,4 +1,4 @@
-import { enterSite, dismissImageRecommendation } from '../fixtures/startup';
+import { enterSite, dismissImageRecommendation, startDemo } from '../fixtures/startup';
 import { test, expect } from '@playwright/test';
 import { databaseFixture } from '../fixtures/database';
 
@@ -134,7 +134,7 @@ test('the timeline finishes and navigation works when native audio hold is unava
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
   await enterSite(page);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await expect(page.locator('.slice-transition')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Mute sound', exact: true })).toBeVisible();
   const next = page.getByRole('button', { name: 'Next page', exact: true });
@@ -162,7 +162,7 @@ test('saved mute silences the timeline before entering the recap', async ({ page
   });
   await page.goto('/');
   await enterSite(page);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await expect(page.locator('.slice-transition')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Unmute sound', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Next page', exact: true }).click();

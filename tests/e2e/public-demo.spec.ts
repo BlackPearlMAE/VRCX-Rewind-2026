@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enterSite } from '../fixtures/startup';
+import { enterSite, startDemo } from '../fixtures/startup';
 
 for (const port of [4173, 4174]) test(`fictional demo fills every section and share export on port ${port}`, async ({ page, context }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -7,7 +7,7 @@ for (const port of [4173, 4174]) test(`fictional demo fills every section and sh
   await page.goto(`http://127.0.0.1:${port}/`); await enterSite(page);
   await context.setOffline(true);
   const requests: string[] = []; page.on('request', request => requests.push(request.url()));
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await page.getByRole('button', { name: 'Go to Your time', exact: true }).click();
   await expect(page.locator('.opening-content .opening-number')).toHaveText('227');
   await expect(page.locator('.opening-sessions')).toHaveText('212 recorded sessions');
@@ -49,4 +49,28 @@ for (const port of [4173, 4174]) test(`fictional demo fills every section and sh
   await expect(canvas).toHaveAttribute('aria-label', /33\. friends made/);
   await expect(canvas).toHaveAttribute('aria-label', /CloverDrift/);
   expect(requests).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('Try demo shows the optional image disclaimer before opening the recap', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await enterSite(page);
+  const demo = page.getByRole('button', { name: 'Try demo', exact: true });
+  const disclaimer = page.getByRole('dialog', { name: 'Enjoy your rewind with images' });
+  const images = disclaimer.getByRole('switch', { name: 'Load images from VRChat' });
+  const story = page.locator('[aria-labelledby="story-title"]');
+
+  await demo.click();
+  await expect(disclaimer).toContainText('Your browser will request images directly from VRChat');
+  await expect(images).not.toBeChecked();
+  await expect(story).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(disclaimer).toBeHidden();
+  await expect(demo).toBeFocused();
+
+  await demo.click();
+  await images.check();
+  await disclaimer.getByRole('button', { name: 'Continue with images' }).click();
+  await expect(story).toBeVisible();
+  await expect(page.locator('#allow-vrchat-images')).toBeChecked();
 });

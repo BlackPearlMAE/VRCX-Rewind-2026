@@ -1,14 +1,14 @@
 import initSqlJs from 'sql.js';
 import { databaseFixture } from '../fixtures/database';
 import { test, expect } from '@playwright/test';
-import { enterSite, dismissImageRecommendation } from '../fixtures/startup';
+import { enterSite, dismissImageRecommendation, startDemo } from '../fixtures/startup';
 
 test('share cards export offline, show friend details by default, and use local uploads', async ({ page, context }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/'); await enterSite(page);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await page.getByRole('button', { name: 'Go to End', exact: true }).click();
   await page.getByRole('button', { name: 'Share your rewind', exact: true }).click();
   const canvas = page.locator('.share-card-canvas');
@@ -110,7 +110,7 @@ test('imported cards use the selected account and offer recent distinct loadable
   await expect(page.locator('.share-card-canvas')).toHaveAttribute('aria-label',/1\. hours played/);
   await page.getByRole('button',{name:'Back to start',exact:true}).click();
   await page.getByRole('button',{name:'Choose a new database',exact:true}).click();
-  await page.getByRole('button',{name:'Try demo',exact:true}).click();
+  await startDemo(page);
   await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   await expect(page.locator('.share-picture-options button')).toHaveCount(0);
   await expect(page.getByLabel('Name on card')).toHaveValue('Demo user');
@@ -121,7 +121,7 @@ for (const width of [1920, 1440, 1024, 768, 390]) {
   test(`share controls receive actual pointer clicks at ${width}px`, async ({ page }) => {
     await page.setViewportSize({width,height:900}); await page.emulateMedia({reducedMotion:'reduce'});
     await page.goto('/'); await enterSite(page);
-    await page.getByRole('button',{name:'Try demo',exact:true}).click();
+    await startDemo(page);
     await page.getByRole('button',{name:'Go to Share',exact:true}).click();
     await expect(page.locator('.recap-navigation')).toBeHidden();
     const content=await page.locator('.share-content').boundingBox();
@@ -151,7 +151,7 @@ for (const width of [1920, 1440, 1024, 768, 390]) {
 test('development page keeps its centered share layout and unobstructed controls', async ({page})=>{
   await page.setViewportSize({width:1366,height:900}); await page.emulateMedia({reducedMotion:'reduce'});
   await page.goto('http://127.0.0.1:4174'); await enterSite(page);
-  await page.getByRole('button',{name:'Try demo',exact:true}).click();
+  await startDemo(page);
   await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   await expect(page.locator('.recap-navigation')).toBeHidden();
   const content=await page.locator('.share-content').boundingBox();
@@ -165,7 +165,7 @@ test('development page keeps its centered share layout and unobstructed controls
 
 test('chosen gradient and number shadow update all cards and match the downloaded PNG', async ({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'}); await page.goto('/'); await enterSite(page);
-  await page.getByRole('button',{name:'Try demo',exact:true}).click();
+  await startDemo(page);
   await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   const canvas=page.locator('.share-card-canvas');
   const before=await canvas.evaluate((c: HTMLCanvasElement)=>Array.from(c.getContext('2d')!.getImageData(1030,1160,1,1).data));
@@ -261,7 +261,7 @@ for(const {merged,cors} of [{merged:true,cors:true},{merged:false,cors:true},{me
 
 test('share-card labels and numbers match the fictional public demo',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'});await page.goto('/');await enterSite(page);
-  await page.getByRole('button',{name:'Try demo',exact:true}).click();await page.getByRole('button',{name:'Go to Share',exact:true}).click();
+  await startDemo(page);await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   await page.getByRole('button',{name:'Worlds',exact:true}).click();
   const canvas=page.locator('.share-card-canvas');
   await expect(canvas).toHaveAttribute('aria-label',/discovered worlds/);
@@ -346,7 +346,7 @@ test('Friends highlights show details by default and load thumbnails only with i
   expect(remoteRequests).toHaveLength(4);
   await page.getByRole('button',{name:'Back to start',exact:true}).click();
   await page.getByRole('button',{name:'Choose a new database',exact:true}).click();
-  await page.getByRole('button',{name:'Try demo',exact:true}).click();await page.getByRole('button',{name:'Go to Share',exact:true}).click();
+  await startDemo(page);await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   await page.getByRole('button',{name:'Friends',exact:true}).click();
   await expect(page.locator('.share-friend-picture-row')).toHaveCount(10);
   await expect(page.locator('.share-friend-picture-row')).not.toContainText(['Uploaded picture']);
@@ -355,7 +355,7 @@ test('Friends highlights show details by default and load thumbnails only with i
 
 test('HSV controls and pasted hex stay synchronized and preserve valid colors',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'});await page.goto('/');await enterSite(page);
-  await page.getByRole('button',{name:'Try demo',exact:true}).click();await page.getByRole('button',{name:'Go to Share',exact:true}).click();
+  await startDemo(page);await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   const popup=page.getByRole('dialog',{name:'Gradient color picker',exact:true});
   await expect(popup).toBeHidden();
   await page.getByRole('button',{name:'Gradient color picker',exact:true}).click();await expect(popup).toBeVisible();
@@ -400,7 +400,7 @@ test('HSV controls and pasted hex stay synchronized and preserve valid colors',a
 
 test('Your Stats focuses on hours and includes the requested metrics and highlights',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'});await page.goto('/');await enterSite(page);
-  await page.getByRole('button',{name:'Try demo',exact:true}).click();await page.getByRole('button',{name:'Go to Share',exact:true}).click();
+  await startDemo(page);await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   await page.getByRole('button',{name:'Your stats',exact:true}).click();
   const canvas=page.locator('.share-card-canvas');
   await expect(canvas).toHaveAttribute('aria-label',/617\. hours played/);
@@ -433,7 +433,7 @@ test('Your Stats uses discoveries rather than all worlds visited',async({page})=
 
 test('image-free cards preserve their layout and labels across all card types',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'});await page.goto('/');await enterSite(page);
-  await page.getByRole('button',{name:'Try demo',exact:true}).click();await page.getByRole('button',{name:'Go to Share',exact:true}).click();
+  await startDemo(page);await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   const canvas=page.locator('.share-card-canvas');
   for(const kind of ['Worlds','Friends','Your stats']) {
     await page.getByRole('button',{name:kind,exact:true}).click();
@@ -481,14 +481,14 @@ test('missing world uploads live on the left, keep the card centered, and hide w
   await page.getByRole('button',{name:'Your stats',exact:true}).click();await expect(page.locator('.share-world-pictures')).toBeHidden();
   await page.getByRole('button',{name:'Worlds',exact:true}).click();await expect(panel).toBeHidden();
   expect(requests).toEqual([]);
-  await page.getByRole('button',{name:'Back to start',exact:true}).click();await page.getByRole('button',{name:'Choose a new database',exact:true}).click();await page.getByRole('button',{name:'Try demo',exact:true}).click();await page.getByRole('button',{name:'Go to Share',exact:true}).click();
+  await page.getByRole('button',{name:'Back to start',exact:true}).click();await page.getByRole('button',{name:'Choose a new database',exact:true}).click();await startDemo(page);await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   await expect(panel).toBeVisible();expect(await page.locator('.share-world-picture-row').count()).toBeGreaterThan(0);
 });
 
 
 test('Your Stats opens first and other card tabs pulse only until opened',async({page})=>{
   await page.emulateMedia({reducedMotion:'no-preference'});await page.goto('/');await enterSite(page);
-  await page.getByRole('button',{name:'Try demo',exact:true}).click();await page.getByRole('button',{name:'Go to Share',exact:true}).click();
+  await startDemo(page);await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   const stats=page.getByRole('button',{name:'Your stats',exact:true}),friends=page.getByRole('button',{name:'Friends',exact:true}),worlds=page.getByRole('button',{name:'Worlds',exact:true});
   await expect(stats).toHaveAttribute('aria-pressed','true');await expect(page.locator('.share-card-canvas')).toHaveAttribute('aria-label',/^YOUR YEAR/);
   await expect(page.locator('.share-settings-divider')).toHaveCount(3);
@@ -501,7 +501,7 @@ test('Your Stats opens first and other card tabs pulse only until opened',async(
   await stats.click();await expect(friends).not.toHaveClass(/share-card-unopened/);await expect(worlds).not.toHaveClass(/share-card-unopened/);
   await page.getByRole('button',{name:'Back to recap',exact:true}).click();await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   await expect(friends).not.toHaveClass(/share-card-unopened/);
-  await page.getByRole('button',{name:'Back to start',exact:true}).click();await page.getByRole('button',{name:'Try demo',exact:true}).click();await page.getByRole('button',{name:'Go to Share',exact:true}).click();
+  await page.getByRole('button',{name:'Back to start',exact:true}).click();await startDemo(page);await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   await expect(stats).toHaveAttribute('aria-pressed','true');await expect(friends).not.toHaveClass(/share-card-unopened/);
 });
 

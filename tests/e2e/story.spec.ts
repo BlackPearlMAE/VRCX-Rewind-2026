@@ -1,4 +1,4 @@
-import { enterSite, dismissImageRecommendation } from '../fixtures/startup';
+import { enterSite, dismissImageRecommendation, startDemo } from '../fixtures/startup';
 import { test, expect } from '@playwright/test';
 import { databaseFixture } from '../fixtures/database';
 
@@ -134,7 +134,7 @@ for (const width of [1920, 390]) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await enterSite(page);
-    await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+    await startDemo(page);
     await expect(page.locator('.story-page[aria-labelledby=story-title]')).toBeFocused();
     const storyLine = (await page.locator('.story-ruler-line').boundingBox())!;
     const hint = (await page.locator('.story-hint-copy').boundingBox())!;
@@ -171,7 +171,7 @@ for (const width of [1920, 390]) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await enterSite(page);
-    await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+    await startDemo(page);
     await expect(page.locator('.story-page[aria-labelledby=story-title]')).toBeFocused();
     const volume = page.getByRole('slider', { name: 'Sound volume' });
     await expect(page.locator('.recap-volume')).toBeHidden();
@@ -201,7 +201,7 @@ test('clicked mute does not pin the slider open and leaving delays its fade', as
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/');
   await enterSite(page);
-  await page.getByRole('button', { name: 'Try demo', exact: true }).click();
+  await startDemo(page);
   await expect(page.locator('.slice-transition')).toHaveCount(0);
   const mute = page.locator('.recap-music-toggle');
   const panel = page.locator('.recap-volume-panel');
