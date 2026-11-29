@@ -435,13 +435,15 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
   shareButton.addEventListener('click', next);
   endPage.section.querySelector('.story-content')!.append(shareButton);
   const sharePage = createSharePage(previous, () => showChrome(pages.indexOf(sharePage)), () => recapSource === 'file' ? checker.loadShareProfile(accountSelect.value) : Promise.resolve(structuredClone(demoShareProfile)), (entry, trigger, picture) => exclusions.openPerson(entry.userId, entry.name, trigger, picture));
-  function applyFriends(data?: readonly FriendsPageData[]) {
+  function applyFriends(data?: readonly FriendsPageData[], streamed?: readonly FriendsPageData[]) {
     sharePage.update({ friends: data });
     const demoTimeline = recapSource === 'demo' ? savedTimePlayedDemo() : undefined;
     const demoHours = demoTimeline?.ok && demoTimeline.data?.months.some(month => month.value !== null)
       ? demoTimeline.data.months.reduce((total, month) => total + (month.value ?? 0), 0) : undefined;
     friendsPages.forEach((page, index) => {
       const value = data?.find(value => value.id === friendsDefinitions[index]!.id);
+      const early = streamed?.find(value => value.id === friendsDefinitions[index]!.id);
+      if (early && JSON.stringify(early) === JSON.stringify(value)) return;
       page.update(value?.id === 'overlap' && value.ownSeconds === undefined && demoHours !== undefined ? {...value, ownSeconds: demoHours * 3600} : value);
     });
   }
@@ -609,6 +611,7 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
       needsDatabaseCheck = false;
     }
     // Queue the opening timeline first; later chapters can finish while it is shown.
+    const streamedFriends: FriendsPageData[] = [];
     try {
       await Promise.all([
         activeChecker.loadTimeline(account).then(result => {
@@ -628,10 +631,18 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
           importedWorlds = worlds;
           if (recapSource === 'file') applyWorlds(worlds);
         }),
-        activeChecker.loadFriends(account, exclusions.ids()).then(friends => {
+        activeChecker.loadFriends(account, exclusions.ids(), friend => {
+          if (revision !== preparationRevision || peopleRevision !== personRevision) return;
+          streamedFriends.push(friend);
+          importedFriends = streamedFriends;
+          if (recapSource === 'file') {
+            const index = friendsDefinitions.findIndex(definition => definition.id === friend.id);
+            friendsPages[index]?.update(friend);
+          }
+        }).then(friends => {
           if (revision !== preparationRevision || peopleRevision !== personRevision) return;
           importedFriends = friends;
-          if (recapSource === 'file') applyFriends(friends);
+          if (recapSource === 'file') applyFriends(friends, streamedFriends);
         }),
       ]);
       if (revision === preparationRevision) prepared = true;

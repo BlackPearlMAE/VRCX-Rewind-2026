@@ -1,5 +1,5 @@
 import { ownShareProfile } from './own-avatar-query';
-import { prepareFriendRankings } from './friend-ranking-cache';
+import { prepareFriendRankings, prepareFriendRankingsProgressively } from './friend-ranking-cache';
 import { unavailableFriendsChapter } from './friends-chapter-query';
 import { calculateWorlds } from './worlds-query';
 import { unavailableWorlds } from './worlds-data';
@@ -85,7 +85,7 @@ async function check(file: File): Promise<DatabaseCheck> {
   }
 }
 let queue = Promise.resolve();
-self.onmessage = (event: MessageEvent<{ id: number; file: File; type?: string; account?: string; metric?: TimelineMetric; excluded?: string[]; wasm?: ArrayBuffer; includePictures?: boolean }>) => {
+self.onmessage = (event: MessageEvent<{ id: number; file: File; type?: string; account?: string; metric?: TimelineMetric; excluded?: string[]; progress?: boolean; wasm?: ArrayBuffer; includePictures?: boolean }>) => {
   if (event.data.type === 'initialize') {
     initializeEngine?.(event.data.wasm); initializeEngine = undefined;
     return;
@@ -113,7 +113,13 @@ self.onmessage = (event: MessageEvent<{ id: number; file: File; type?: string; a
         if (!retainedDb) throw new Error('Database not loaded');
         const account = event.data.account ?? '';
         const recap = accountRecap(retainedDb, account);
-        recap.friends ??= prepareFriendRankings(retainedDb, account, recap.now, recap.history);
+        if (!recap.friends) {
+          recap.friends = event.data.progress && !event.data.excluded?.length
+            ? await prepareFriendRankingsProgressively(retainedDb, account, recap.now, recap.history, page => {
+              self.postMessage({ type: 'friends-page', id, page });
+            })
+            : prepareFriendRankings(retainedDb, account, recap.now, recap.history);
+        }
         friends = recap.friends(event.data.excluded);
       } catch { friends = unavailableFriendsChapter(); }
       self.postMessage({ type: 'friends', id, friends });

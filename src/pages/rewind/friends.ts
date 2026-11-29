@@ -150,7 +150,10 @@ export function createFriendsPage(onBack: () => void, onPrevious: () => void, on
       const demoLabel = section.querySelector<HTMLElement>('.friends-demo-label')!;
       demoLabel.hidden = !value || value.source === 'import';
       demoLabel.textContent = value?.source === 'recorded-aggregate' ? '· SAVED LOCAL DEMO' : '· SYNTHETIC DEMO';
-      status.textContent = !value ? 'Preparing your friends…' : ready ? ''
+      const pendingMessage = definition.id === 'strangers'
+        ? 'Checking your recorded encounters for strangers… This can take a little longer on larger databases.'
+        : 'Preparing your friends…';
+      status.textContent = !value ? pendingMessage : ready ? ''
         : cacheHelp ? 'No saved mutual friends data could be read from this database.'
         : `${definition.title} could not be calculated from the retained history.`;
       section.querySelector('.friends-count-note')!.textContent = definition.id === 'time' ? 'The person you spent the most time with this year.'

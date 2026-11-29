@@ -1,5 +1,5 @@
 import type { Database } from 'sql.js';
-import { calculateFriendsChapter, presenceCoverageNote, type FriendsChapterFacts } from './friends-chapter-query';
+import { calculateFriendsChapter, calculateFriendsChapterSteps, presenceCoverageNote, type FriendsChapterFacts } from './friends-chapter-query';
 import { unavailableFriends, type FriendsPageData } from './friends-data';
 import { calendarMidnight } from './timeline-calendar';
 import type { FriendTimelinePerson } from './timeline-query';
@@ -7,17 +7,37 @@ import type { FriendTimelinePerson } from './timeline-query';
 const visibleCount = 10;
 const reserveCount = 5;
 
+function limitEntries(page: FriendsPageData, count: number): FriendsPageData {
+  return { ...page, entries: page.entries.slice(0, count).map(entry => ({ ...entry })) };
+}
+
 /** Cache ranking scores for exact totals and prefetch display details for the first fifteen. */
 export function prepareFriendRankings(db: Database, account: string, now: number, history?: readonly FriendTimelinePerson[]) {
   const facts: FriendsChapterFacts = {};
   const base = calculateFriendsChapter(db, account, now, { all: true, enrich: false, facts });
+  return cacheRankings(base, facts, now, history);
+}
+
+export async function prepareFriendRankingsProgressively(db: Database, account: string, now: number, history: readonly FriendTimelinePerson[] | undefined, onPage: (page: FriendsPageData) => void) {
+  const facts: FriendsChapterFacts = {};
+  const steps = calculateFriendsChapterSteps(db, account, now, { all: true, enrich: false, facts });
+  let step = steps.next();
+  while (!step.done) {
+    const page = limitEntries(step.value, visibleCount + reserveCount);
+    facts.enrich?.([page]);
+    onPage(limitEntries(page, visibleCount));
+    // Let the worker deliver the result before beginning another synchronous SQL query.
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    step = steps.next();
+  }
+  return cacheRankings(step.value, facts, now, history);
+}
+
+function cacheRankings(base: FriendsPageData[], facts: FriendsChapterFacts, now: number, history?: readonly FriendTimelinePerson[]) {
   const yearStart = calendarMidnight(2026, 0, 1, 'Europe/Berlin');
   const cutoff = Math.min(now, calendarMidnight(2027, 0, 1, 'Europe/Berlin'));
   const added = history?.filter(person => person.added !== null && person.added >= yearStart && person.added < cutoff);
-  const limit = (pages: readonly FriendsPageData[], count: number) => pages.map(page => ({
-    ...page, entries: page.entries.slice(0, count).map(entry => ({ ...entry })),
-  }));
-  facts.enrich?.(limit(base, visibleCount + reserveCount));
+  facts.enrich?.(base.map(page => limitEntries(page, visibleCount + reserveCount)));
 
   return (excludedIds: readonly string[] = []) => {
     const excluded = new Set(excludedIds);
@@ -55,7 +75,7 @@ export function prepareFriendRankings(db: Database, account: string, now: number
       }
     });
     if (excluded.size) facts.applyNotifications?.(pages, excluded);
-    const visible = limit(pages, visibleCount);
+    const visible = pages.map(page => limitEntries(page, visibleCount));
     facts.enrich?.(visible);
     return visible;
   };

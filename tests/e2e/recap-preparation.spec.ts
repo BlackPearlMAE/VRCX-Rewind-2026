@@ -93,6 +93,44 @@ test('an early start shows one loading card until the ordered records are ready'
   await expect(page.locator('[data-record=time] .record-number')).toHaveText('1');
 });
 
+test('Friends pages appear before the Strangers calculation finishes', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    let holding = true;
+    const pending: (() => void)[] = [];
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', event => {
+          const { type, page } = event.data;
+          if (!holding || (type !== 'friends' && !(type === 'friends-page' && page.id === 'strangers'))) return;
+          event.stopImmediatePropagation();
+          pending.push(() => this.dispatchEvent(new MessageEvent('message', { data: event.data })));
+        });
+      }
+    };
+    Object.assign(window, { releaseStrangers: () => {
+      holding = false;
+      pending.splice(0).forEach(reply => reply());
+    } });
+  });
+  await page.goto('/');
+  await enterSite(page);
+  await page.locator('.file-input').setInputFiles({ name: 'friends-progress.sqlite3', mimeType: 'application/octet-stream', buffer: await databaseFixture('benchmark') });
+  await dismissImageRecommendation(page);
+  await page.getByRole('button', { name: 'Start your rewind', exact: true }).click();
+  await page.getByRole('button', { name: 'Go to New friends made', exact: true }).click();
+  await expect(page.locator('[data-friends="added"] .friends-number')).toBeVisible();
+  await expect(page.getByText('Preparing your friends…', { exact: true })).toBeHidden();
+
+  await page.getByRole('button', { name: 'Go to Strangers you crossed paths with', exact: true }).click();
+  const notice = page.getByText('Checking your recorded encounters for strangers… This can take a little longer on larger databases.');
+  await expect(notice).toBeVisible();
+  await page.evaluate(() => (window as Window & { releaseStrangers: () => void }).releaseStrangers());
+  await expect(notice).toBeHidden();
+});
+
 test('the worker returns unavailable history and clears an earlier database without diagnostic APIs', async ({ page }) => {
   await page.goto('http://127.0.0.1:4174/'); await enterSite(page);
   const full = Array.from(await databaseFixture('benchmark'));

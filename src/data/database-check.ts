@@ -33,7 +33,7 @@ export function createDatabaseChecker() {
   let failure = '';
   const shareProfileRequests = new Map<number, (profile: OwnShareProfile) => void>();
   const friendImageRequests = new Map<number, (result: FriendImageResult) => void>();
-  const friendsRequests = new Map<number, (friends: FriendsPageData[]) => void>();
+  const friendsRequests = new Map<number, { resolve: (friends: FriendsPageData[]) => void; onPage?: (page: FriendsPageData) => void }>();
   const worldsRequests = new Map<number, (worlds: WorldsPageData[]) => void>();
   const recordRequests = new Map<number, (records: RecordPageData[]) => void>();
   const timelineRequests = new Map<number, (result: TimelineLoadResult) => void>();
@@ -53,7 +53,8 @@ export function createDatabaseChecker() {
       }
       if (result.type === 'share-profile') { shareProfileRequests.get(result.id)?.(result.profile); shareProfileRequests.delete(result.id); return; }
       if (result.type === 'friend-images') { friendImageRequests.get(result.id)?.(result.result); friendImageRequests.delete(result.id); return; }
-      if (result.type === 'friends') { friendsRequests.get(result.id)?.(result.friends); friendsRequests.delete(result.id); return; }
+      if (result.type === 'friends-page') { friendsRequests.get(result.id)?.onPage?.(result.page); return; }
+      if (result.type === 'friends') { friendsRequests.get(result.id)?.resolve(result.friends); friendsRequests.delete(result.id); return; }
       if (result.type === 'worlds') { worldsRequests.get(result.id)?.(result.worlds); worldsRequests.delete(result.id); return; }
       if (result.type === 'records') { recordRequests.get(result.id)?.(result.records); recordRequests.delete(result.id); return; }
       if (result.type === 'timeline') { timelineRequests.get(result.id)?.(result.result); timelineRequests.delete(result.id); return; }
@@ -73,7 +74,7 @@ export function createDatabaseChecker() {
       recordRequests.clear();
       for (const resolveWorlds of worldsRequests.values()) resolveWorlds(unavailableWorlds());
       worldsRequests.clear();
-      for (const resolveFriends of friendsRequests.values()) resolveFriends(unavailableFriendsChapter());
+      for (const { resolve: resolveFriends } of friendsRequests.values()) resolveFriends(unavailableFriendsChapter());
       friendsRequests.clear();
       for (const resolve of friendImageRequests.values()) resolve({ ok: false, entries: [], message: failure });
       friendImageRequests.clear();
@@ -103,7 +104,7 @@ export function createDatabaseChecker() {
       recordRequests.clear();
       for (const resolveWorlds of worldsRequests.values()) resolveWorlds(unavailableWorlds());
       worldsRequests.clear();
-      for (const resolveFriends of friendsRequests.values()) resolveFriends(unavailableFriendsChapter());
+      for (const { resolve: resolveFriends } of friendsRequests.values()) resolveFriends(unavailableFriendsChapter());
       friendsRequests.clear();
       for (const resolve of friendImageRequests.values()) resolve({ ok: false, entries: [], message: failure });
       friendImageRequests.clear();
@@ -122,11 +123,11 @@ export function createDatabaseChecker() {
       const id = ++sequence;
       return new Promise(resolve => { friendImageRequests.set(id, resolve); worker.postMessage({ type: 'friend-images', id, account }); });
     },
-    async loadFriends(account: string, excluded: string[] = []): Promise<FriendsPageData[]> {
+    async loadFriends(account: string, excluded: string[] = [], onPage?: (page: FriendsPageData) => void): Promise<FriendsPageData[]> {
       await ready;
       if (stopped || failure) return unavailableFriendsChapter();
       const id = ++sequence;
-      return new Promise(resolve => { friendsRequests.set(id, resolve); worker.postMessage({ type: 'friends', id, account, excluded }); });
+      return new Promise(resolve => { friendsRequests.set(id, { resolve, onPage }); worker.postMessage({ type: 'friends', id, account, excluded, progress: !!onPage }); });
     },
     async loadWorlds(account: string): Promise<WorldsPageData[]> {
       await ready;
@@ -162,7 +163,7 @@ export function createDatabaseChecker() {
       recordRequests.clear();
       for (const resolveWorlds of worldsRequests.values()) resolveWorlds(unavailableWorlds());
       worldsRequests.clear();
-      for (const resolveFriends of friendsRequests.values()) resolveFriends(unavailableFriendsChapter());
+      for (const { resolve: resolveFriends } of friendsRequests.values()) resolveFriends(unavailableFriendsChapter());
       friendsRequests.clear();
       for (const resolve of friendImageRequests.values()) resolve({ ok: false, entries: [], message: failure });
       friendImageRequests.clear();

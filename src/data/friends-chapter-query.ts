@@ -23,6 +23,13 @@ export function unavailableFriendsChapter(): FriendsPageData[] {
 
 /** Recalculate the chapter from retained source history; never read derived activity caches. */
 export function calculateFriendsChapter(db: Database, account: string, now = Date.now(), options: { all?: boolean; enrich?: boolean; facts?: FriendsChapterFacts } = {}): FriendsPageData[] {
+  const steps = calculateFriendsChapterSteps(db, account, now, options);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+export function* calculateFriendsChapterSteps(db: Database, account: string, now = Date.now(), options: { all?: boolean; enrich?: boolean; facts?: FriendsChapterFacts } = {}): Generator<FriendsPageData, FriendsPageData[]> {
   if (!accountPrefixes(db).includes(account)) throw new Error('Choose an account');
   const raw = account.slice(3);
   const self = `usr_${raw.slice(0,8)}-${raw.slice(8,12)}-${raw.slice(12,16)}-${raw.slice(16,20)}-${raw.slice(20)}`;
@@ -42,10 +49,15 @@ export function calculateFriendsChapter(db: Database, account: string, now = Dat
     } finally { statement.free(); }
   }
   const pages = unavailableFriendsChapter();
+  const people = new Map<string, { name?: string; imageUrl?: string }>();
+  if (options.facts) options.facts.enrich = enrich;
   pages[0] = { ...calculateFriends(db, account, now, options), id: 'added' };
+  yield pages[0];
   function safe(id: FriendsId, calculate: () => Omit<FriendsPageData, 'status' | 'source' | 'id'>) {
-    try { pages[pages.findIndex(page => page.id === id)] = { ...calculate(), id, status: 'ready', source: 'import' }; }
+    const index = pages.findIndex(page => page.id === id);
+    try { pages[index] = { ...calculate(), id, status: 'ready', source: 'import' }; }
     catch { /* An optional missing source leaves only this topic unavailable. */ }
+    return pages[index]!;
   }
   const visitsSource = recapQueries.find(item => item.name === 'Shared visit intervals')!.sql;
   const terminal = '\nSELECT COUNT(*) AS intervals FROM visits;';
@@ -73,12 +85,12 @@ export function calculateFriendsChapter(db: Database, account: string, now = Dat
   ), merged AS (
     SELECT user_id,MIN(start_s) AS start_s,MAX(end_s) AS end_s FROM grouped GROUP BY user_id,interval_group
   ), totals AS (SELECT user_id,SUM(end_s-start_s) AS value FROM merged GROUP BY user_id)`;
-  safe('time', () => {
+  yield safe('time', () => {
     const rows = query(shared + ` SELECT COUNT(*) OVER() AS total,t.user_id,f.display_name,t.value FROM totals t
       JOIN "${account}_friend_log_current" f ON f.user_id=t.user_id ORDER BY value DESC,t.user_id LIMIT 10;`);
     return { total: Number(rows[0]?.total ?? 0), rankingStatus: 'ready', entries: entries(rows) };
   });
-  safe('overlap', () => {
+  yield safe('overlap', () => {
     // Pair each Online with its immediately following Offline. A later Online
     // replaces an incomplete interval; no duration is invented for an open tail.
     const presence = `${visits}, own_prior AS (
@@ -121,13 +133,7 @@ export function calculateFriendsChapter(db: Database, account: string, now = Dat
       note: presenceCoverageNote(coverage.first === null ? null : String(coverage.first), coverage.last === null ? null : String(coverage.last)) };
 
   });
-  safe('strangers', () => {
-
-    const inspected = recapQueries.find(item => item.name === 'Inspect the users counted as strangers')!.sql;
-    const rows = query(inspected.replace('encounters AS (', 'encounters AS MATERIALIZED (').replace('inferred_status AS (', 'inferred_status AS MATERIALIZED (').replace('stranger_encounters AS (', 'stranger_encounters AS MATERIALIZED (').replace('SELECT t.user_id,', 'SELECT COUNT(*) OVER() AS unique_strangers,t.user_id,').replace(/;\s*$/, ' LIMIT 10;'));
-    return { total: Number(rows[0]?.unique_strangers ?? 0), rankingStatus: 'ready', entries: entries(rows.map(row => ({ ...row, value: row.distinct_instances })), true) };
-  });
-  safe('mutuals', () => {
+  yield safe('mutuals', () => {
     const joinedFriends = `FROM "${account}_friend_log_current" f
       JOIN "${account}_mutual_graph_meta" m ON m.friend_id=f.user_id
       JOIN "${account}_mutual_graph_links" l ON l.friend_id=f.user_id
@@ -185,8 +191,9 @@ export function calculateFriendsChapter(db: Database, account: string, now = Dat
       }
     } catch { /* Optional image fields never disable the boop counts. */ }
   }
+  const notificationTopics = [['boops', 'boop'], ['invites', 'invite'], ['requests', 'requestInvite']] as const;
   function applyNotifications(target: FriendsPageData[], excluded: ReadonlySet<string>) {
-    for (const [id, type] of [['boops','boop'],['invites','invite'],['requests','requestInvite']] as const) {
+    for (const [id, type] of notificationTopics) {
       if (!(id === 'boops' ? legacyAvailable || v2Available : legacyAvailable)) continue;
       const unique = new Map<string, Record<string, SqlValue>>();
       for (const row of notifications) if (row.type === type && !excluded.has(String(row.user_id ?? ''))) {
@@ -211,8 +218,16 @@ export function calculateFriendsChapter(db: Database, account: string, now = Dat
   }
   applyNotifications(pages, new Set());
   if (options.facts) options.facts.applyNotifications = applyNotifications;
+  for (const [id] of notificationTopics) yield pages.find(page => page.id === id)!;
+
+  // The encounter scan can dominate the chapter, so start it after publishing the other topics.
+  yield safe('strangers', () => {
+
+    const inspected = recapQueries.find(item => item.name === 'Inspect the users counted as strangers')!.sql;
+    const rows = query(inspected.replace('encounters AS (', 'encounters AS MATERIALIZED (').replace('inferred_status AS (', 'inferred_status AS MATERIALIZED (').replace('stranger_encounters AS (', 'stranger_encounters AS MATERIALIZED (').replace('SELECT t.user_id,', 'SELECT COUNT(*) OVER() AS unique_strangers,t.user_id,').replace(/;\s*$/, ' LIMIT 10;'));
+    return { total: Number(rows[0]?.unique_strangers ?? 0), rankingStatus: 'ready', entries: entries(rows.map(row => ({ ...row, value: row.distinct_instances })), true) };
+  });
   // Cache names and pictures independently of ranking scores and membership.
-  const people = new Map<string, { name?: string; imageUrl?: string }>();
   function enrich(target: FriendsPageData[]) {
     const images=new Map<string,string>();
     try {
@@ -244,7 +259,6 @@ export function calculateFriendsChapter(db: Database, account: string, now = Dat
       if (person.imageUrl) entry.imageUrl = person.imageUrl;
     }
   }
-  if (options.facts) options.facts.enrich = enrich;
   if (options.enrich !== false) enrich(pages.slice(1));
   return pages;
 }

@@ -145,14 +145,19 @@ test('worker returns Friends data locally and resolves unavailable accounts', as
     const checker = createDatabaseChecker();
     try {
       const checked = await checker.check(new File([new Uint8Array(input)], 'synthetic.sqlite3'));
-      const friends = await checker.loadFriends(checked.accounts![0]!);
+      const streamed: Awaited<ReturnType<typeof checker.loadFriends>> = [];
+      const friends = await checker.loadFriends(checked.accounts![0]!, [], topic => streamed.push(topic));
+      const cached = await checker.loadFriends(checked.accounts![0]!);
       const invalid = await checker.loadFriends('unavailable-account');
       checker.stop();
       const stopped = await checker.loadFriends(checked.accounts![0]!);
-      return { friends, invalid, stopped };
+      return { friends, streamed, cached, invalid, stopped };
     } finally { checker.stop(); }
   }, bytes);
   expect(result.friends).toHaveLength(8);
+  expect(result.streamed.map(topic => topic.id)).toEqual(['added', 'time', 'overlap', 'mutuals', 'boops', 'invites', 'requests', 'strangers']);
+  expect(result.streamed.map(topic => result.friends.find(final => final.id === topic.id))).toEqual(result.streamed);
+  expect(result.cached).toEqual(result.friends);
   expect(result.friends[0].status).toBe('ready');
   expect(result.friends[0].total).toBe(4);
   expect(result.friends[0].rankingStatus).toBe('ready');
