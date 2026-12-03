@@ -44,7 +44,9 @@
 .friends-overview .friends-count-note { margin-top: 1.25rem; font-size: .9375rem; }
 .friends-list { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto); grid-auto-flow: column; column-gap: 2.5rem; gap: .75rem 2.5rem; }
 /* Keep the wider content clear of the invisible page-turn targets. */
-main:has(> .friends-page:not([hidden])) .recap-navigation .page-wing { width: 8vw; }
+@media (width > 760px) {
+  main:has(> .friends-page:not([hidden])) .recap-navigation .page-wing { width: 8vw; }
+}
 @media (max-width: 760px) {
   .friends-body { grid-template-columns: minmax(0, 1fr); gap: 2rem; margin-inline: 0; }
   .friends-page .friends-overview .friends-number { font-size: 6rem; }

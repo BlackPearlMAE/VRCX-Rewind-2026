@@ -27,7 +27,7 @@
 .share-editor legend, .share-missing-pictures legend { padding: 0; margin-bottom: .7rem; }
 .share-name-label { display: flex; flex-direction: column; gap: .65rem; }
 .share-name { width: 100%; border: 1px solid #ffffff30; border-radius: .45rem; background: #15171a80; color: #fff; padding: .8rem; font-size: 1rem; }
-.share-picture-status, .share-local-note, .share-export-note, .share-download-status { font-size: .875rem; line-height: 1.5; color: #aeb4bf; margin: 0 0 .8rem; }
+.share-picture-status, .share-local-note, .share-export-note, .share-download-status, .share-friend-picture-hint { font-size: .875rem; line-height: 1.5; color: #aeb4bf; margin: 0 0 .8rem; }
 .share-local-note { margin: .65rem 0 0; }
 .share-picture-options { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .8rem; }
 .share-picture-options:empty { display: none; }
@@ -38,15 +38,17 @@
 .share-picture-actions button { border: 1px solid #ffffff35; background: #ffffff06; border-radius: .45rem; color: #d3d8e2; padding: .65rem .8rem; font-size: .9375rem; cursor: pointer; }
 .share-picture-actions button[aria-pressed="true"] { border-color: #76d9cb80; }
  .share-friend-pictures[hidden] { display: none; }
-.share-friends-show-all, :is(.share-friend-picture-row,.share-world-picture-row) button { border: 1px solid #ffffff35; background: #ffffff06; border-radius: .45rem; color: #d3d8e2; padding: .6rem .7rem; cursor: pointer; }
-.share-friends-show-all { width: 100%; margin-bottom: .7rem; font: inherit; font-size: .875rem; }
-.share-friends-show-all[aria-pressed="true"] { border-color: #76d9cb80; background: #4cd4bd18; }
-.share-friend-picture-list { max-height: none; overflow: visible; }
+.share-friend-upload, .share-world-picture-row button { border: 1px solid #ffffff35; background: #ffffff06; border-radius: .45rem; color: #d3d8e2; padding: .6rem .7rem; cursor: pointer; }
 :is(.share-friend-picture-row,.share-world-picture-row) { display: grid; grid-template-columns: minmax(0,1fr) minmax(112px,160px); gap: .65rem; align-items: center; padding: .65rem 0; border-bottom: 1px solid #ffffff15; }
 :is(.share-friend-picture-row,.share-world-picture-row):last-child { border-bottom: 0; }
 :is(.share-friend-picture-row,.share-world-picture-row) span { display: block; overflow-wrap: anywhere; color: #eee; font-size: .9375rem; }
 :is(.share-friend-picture-row,.share-world-picture-row) small { display: block; color: #9fa8b6; font-size: .75rem; margin-top: .25rem; }
-:is(.share-friend-picture-row,.share-world-picture-row) button { font: inherit; font-size: .8rem; line-height: 1.35; border-color: #76d9cb60; background: #4cd4bd12; }
+.share-friend-upload, .share-world-picture-row button { font: inherit; font-size: .8rem; line-height: 1.35; border-color: #76d9cb60; background: #4cd4bd12; }
+.share-friend-picture-row { grid-template-columns: minmax(0,1fr); }
+.share-friend-picture-actions { display: flex; align-items: center; gap: .55rem; min-height: 46px; }
+.share-friend-upload { min-width: 0; }
+.share-friend-avatar-options { flex: none; flex-wrap: nowrap; gap: .45rem; margin: 0; }
+.share-friend-avatar-options button:hover { border-color: #76d9cb; }
 .share-friend-upload-status { color: #aeb4bf; font-size: .875rem; line-height: 1.5; margin: .7rem 0 0; }
 .share-friend-upload-status:empty { display: none; }
 .share-export-actions { border-top: 1px solid #ffffff20; padding-top: 1.25rem; }
@@ -54,7 +56,7 @@
 .share-export-note { text-align: center; margin: .65rem 0 0; }
 .share-download-status { margin: .7rem 0 0; text-align: center; }
 .share-download-status:empty { display: none; }
-.share-content :is(button,input):focus-visible { outline: 2px solid #76d9cb; outline-offset: 3px; }
+.share-content :is(button,input,.share-missing-pictures):focus-visible { outline: 2px solid #76d9cb; outline-offset: 3px; }
 @media (max-width: 1199px) {
   .share-workspace { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.5rem; }
   .share-preview { position: relative; grid-column: 1 / -1; grid-row: 1; width: min(100%,720px); justify-self: center; }
@@ -135,6 +137,7 @@
 
 .share-missing-pictures { grid-column: 1; grid-row: 1; justify-self: end; width: min(100%,360px); min-width: 0; padding: 1.25rem; background: #24262dc9; border: 1px solid #ffffff20; border-radius: 1rem; box-shadow: 0 .75rem 3rem #0002; }
 .share-missing-pictures[hidden], .share-world-pictures[hidden] { display: none; }
+.share-missing-pictures:has(.share-friend-pictures:not([hidden])) { max-height: calc(100dvh - 2rem); overflow-y: auto; scrollbar-width: thin; }
 .share-missing-pictures h3 { color: #f3f3f7; font-size: 1.125rem; font-weight: 400; margin: 0 0 1.25rem; }
 .share-missing-pictures fieldset + fieldset:not([hidden]) { margin-top: 1.5rem; }
 .share-world-picture-list { max-height: 420px; overflow-y: auto; scrollbar-width: thin; }
@@ -155,11 +158,13 @@
 .share-image-permission[hidden], .share-image-note[hidden] { display: none; }
 
 
-/* Fit the whole preview into shorter desktop windows without changing the export.
-   The editor and missing-picture lists can still extend the document as needed. */
+/* Keep the preview and friend-picture panel within shorter desktop windows. */
 @media (min-width: 1200px) {
   .share-workspace {
     grid-template-columns: minmax(0,1fr) minmax(0,min(720px,calc(100vw - 840px),calc(max(320px,100dvh - 180px) * var(--share-card-ratio, .8057554)))) minmax(0,1fr);
+  }
+  .share-missing-pictures:has(.share-friend-pictures:not([hidden])) {
+    max-height: max(12rem, calc(100dvh - max(4rem, var(--recap-chrome-height, 4rem)) - 6rem));
   }
 }
 @media (min-width: 1200px) and (max-height: 1050px) {

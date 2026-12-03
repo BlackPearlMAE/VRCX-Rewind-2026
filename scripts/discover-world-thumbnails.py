@@ -2,12 +2,14 @@
 """Maintainer-only catalog builder. The website ships only the resulting public image index."""
 import argparse
 import base64
+from collections import deque
 import getpass
 import hashlib
 import http.cookiejar
 import json
 from pathlib import Path
 import random
+import re
 import runpy
 import sys
 import struct
@@ -25,6 +27,11 @@ image_parts = common['image_parts']
 atomic_write = common['atomic_write']
 export_index = common['export_index']
 WORLD = common['WORLD']
+AUTHOR = re.compile(r'usr_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', re.IGNORECASE | re.ASCII)
+PUBLISHED_CATALOG = ROOT / 'public/data/world-thumbnails.bin'
+PAGE_SIZE = 100
+DEFAULT_BATCH_PAUSE_SECONDS = 300
+MIN_BATCH_PAUSE_SECONDS = 120
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -171,38 +178,90 @@ def sources(tags):
     return result
 
 
+def seed_catalog(cache, path):
+    if not path.exists():
+        return
+    content = path.read_bytes()
+    if len(content) < 8 or content[:4] != b'VWI1' or len(content) != 8 + struct.unpack_from('<I', content, 4)[0] * 36:
+        raise ValueError(f'Invalid thumbnail index: {path}')
+    for offset in range(8, len(content), 36):
+        world = 'wrld_' + str(uuid.UUID(bytes=content[offset:offset+16]))
+        cache.setdefault(world, {'status':'ok', 'file':str(uuid.UUID(bytes=content[offset+16:offset+32])), 'version':struct.unpack_from('<I', content, offset+32)[0], 'checked':0})
+
+
+def queue_author(author, authors, pending_authors):
+    if isinstance(author, str) and AUTHOR.fullmatch(author) and author not in authors:
+        authors[author] = {'offset':0}
+        pending_authors.append(author)
+
+
+def record_world(row, cache, authors, pending_authors, expected_author=None):
+    if not isinstance(row, dict) or row.get('releaseStatus') != 'public':
+        return False
+    world = row.get('id')
+    if not isinstance(world, str) or not WORLD.fullmatch(world):
+        return False
+    try:
+        world = 'wrld_' + str(uuid.UUID(world[5:]))
+    except ValueError:
+        return False
+    author = row.get('authorId')
+    author = author.lower() if isinstance(author, str) and AUTHOR.fullmatch(author) else None
+    if expected_author and author != expected_author:
+        return False
+    queue_author(author, authors, pending_authors)
+    parts = None
+    for field in ('thumbnailImageUrl', 'imageUrl'):
+        url = row.get(field)
+        if isinstance(url, str):
+            parts = image_parts(url)
+            if parts:
+                break
+    entry = cache.get(world, {})
+    added = bool(parts) and entry.get('status') != 'ok'
+    if parts:
+        entry = cache.setdefault(world, {})
+        entry.update(status='ok', file=parts[0], version=parts[1], checked=int(time.time()))
+    if author and entry.get('status') == 'ok':
+        entry['authorId'] = author
+    return added
+
+
+def export_catalog(path, cache):
+    return export_index(path, (world for world in cache if WORLD.fullmatch(world)), cache)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--export-only', action='store_true', help='Rebuild the binary from saved metadata only; no network, login, or collection-state changes')
     parser.add_argument('--fetch', action='store_true', help='Make API requests; otherwise show the collection plan only')
     parser.add_argument('--login', action='store_true', help='Optional maintainer login in your own terminal; never saved')
     parser.add_argument('--contact', help='Public project URL or contact email for the identifying User-Agent')
-    parser.add_argument('--limit', type=int, default=50000, help='Maximum worlds to retain, not a required collection count')
-    parser.add_argument('--max-bytes', type=int, default=2000000)
     parser.add_argument('--max-requests', type=int, default=100, help='Maximum requests per run, or per batch with --auto-batches')
-    parser.add_argument('--auto-batches', action='store_true', help='Continue batches with a saved break and the same in-memory login until the queue/ceiling is reached')
-    parser.add_argument('--batch-pause', type=float, default=600, help='Seconds between automatic batches (minimum 600; default 600)')
+    parser.add_argument('--auto-batches', action='store_true', help='Continue with saved breaks and the same in-memory session until the queues are exhausted')
+    parser.add_argument('--batch-pause', type=float, default=DEFAULT_BATCH_PAUSE_SECONDS,
+                        help=f'Seconds between automatic batches (minimum {MIN_BATCH_PAUSE_SECONDS}; default %(default)s)')
     parser.add_argument('--delay', type=float, default=2, help='Minimum gap between requests, plus random jitter; minimum 2')
     parser.add_argument('--world-ids', type=Path, help='Optional UUID-only queue, processed after listings using this same API session, request budget and cooldowns')
+    parser.add_argument('--backfill-authors', action='store_true', help='Resolve missing authors from cataloged worlds and search their public worlds instead of running general listings')
     parser.add_argument('--tag', action='append', default=[], help='Additional exact world tag; repeat for category/community pools')
-    parser.add_argument('--max-pages-per-source', type=int, default=10, help='Conservative local bound: 1000 results per listing; not an asserted official API limit')
-    parser.add_argument('--restart-discovery', action='store_true', help='Restart listing cursors while retaining successful metadata')
+    parser.add_argument('--restart-discovery', action='store_true', help='Restart general listings while retaining collected metadata and author progress')
     parser.add_argument('--cache', type=Path, default=ROOT/'private/world-thumbnail-cache.json')
     parser.add_argument('--state', type=Path, default=ROOT/'private/world-discovery-state.json')
-    parser.add_argument('--output', type=Path, default=ROOT/'public/data/world-thumbnails.bin')
+    parser.add_argument('--output', type=Path, default=ROOT/'private/world-thumbnails-candidate.bin', help='Candidate binary to review before publication')
     args = parser.parse_args()
-    if not 1 <= args.limit <= 100000 or args.max_bytes < 44 or args.max_requests < 1 or args.delay < 2 or args.max_pages_per_source < 1 or args.batch_pause < 600:
-        parser.error('Invalid limit/budget/delay (request delay at least 2 seconds; batch break at least 600 seconds)')
+    if args.max_requests < 1 or not args.delay >= 2 or not args.batch_pause >= MIN_BATCH_PAUSE_SECONDS:
+        parser.error(f'Invalid budget/delay (request delay at least 2 seconds; batch break at least {MIN_BATCH_PAUSE_SECONDS} seconds)')
+    if args.backfill_authors and (args.export_only or args.tag or args.world_ids or args.restart_discovery):
+        parser.error('--backfill-authors uses the existing catalog instead of other discovery sources or export-only mode')
     if args.export_only:
         if args.fetch or args.login:
             parser.error('--export-only cannot be combined with --fetch or --login')
         if not args.cache.is_file():
             parser.error('--export-only requires an existing metadata cache')
         cache = json.loads(args.cache.read_text(encoding='utf-8'))
-        target = min(args.limit, (args.max_bytes - 8) // 36)
-        selected = [world for world, entry in cache.items() if WORLD.fullmatch(world) and entry.get('status') == 'ok'][:target]
         try:
-            count = export_index(args.output, selected, cache)
+            count = export_catalog(args.output, cache)
         except OSError as error:
             parser.exit(1, f'Local export failed: {error}\n')
         print(f'Exported {count:,} worlds / {args.output.stat().st_size:,} bytes from the saved cache. No API requests or login.')
@@ -222,48 +281,57 @@ def main():
             except ValueError:
                 parser.error('Invalid world UUID in --world-ids')
         seed_worlds = list(dict.fromkeys(seed_worlds))
-    pools = sources(args.tag)
-    target = min(args.limit, (args.max_bytes-8)//36)
-    print(f'Maintainer catalog: up to {target:,} public worlds, at most {args.max_bytes:,} bytes; {len(pools)} listing pools.')
-    print('Pools mix active/popular, favorites, heat, recent publications and Android/PC results; optional tags add categories/communities.')
+    pools = [] if args.backfill_authors else sources(args.tag)
+    if args.backfill_authors:
+        print('Author backfill: use the existing catalog and the saved author queue. No catalog count or size cap.')
+    else:
+        print(f'Maintainer catalog: {len(pools)} general listing pools plus public worlds by discovered author. No catalog count or size cap.')
+        print('Pools mix active/popular, favorites, heat, recent publications and Android/PC results; optional tags add categories/communities.')
     if args.auto_batches:
         print(f'Automatic batches of up to {args.max_requests} requests, with {args.batch_pause/60:g}-minute breaks and one in-memory login.')
     else:
         print(f'At most {args.max_requests} collection requests this run.')
     print('Listing pages contain up to 100 worlds; queued-ID lookups contain one. No image downloads.')
-    print(f'Additional queued world IDs: {len(seed_worlds):,}; known and recently checked IDs will be skipped.')
-    if not args.fetch:
+    if seed_worlds:
+        print(f'Additional queued world IDs: {len(seed_worlds):,}; known and recently checked IDs will be skipped.')
+    if not args.fetch and not args.backfill_authors:
         print('Plan only: no requests, login prompts or files written. Add --fetch --contact to collect; --login only if needed.')
         return
     backoff_path = args.cache.parent/'world-api-backoff.json'
-    if not collection_allowed(backoff_path):
+    if args.fetch and not collection_allowed(backoff_path):
         return
     cache = json.loads(args.cache.read_text(encoding='utf-8')) if args.cache.exists() else {}
-    if args.output.exists():
-        content = args.output.read_bytes()
-        if len(content) >= 8 and content[:4] == b'VWI1':
-            count = struct.unpack_from('<I', content, 4)[0]
-            if len(content) == 8 + count * 36:
-                for offset in range(8, len(content), 36):
-                    world = 'wrld_' + str(uuid.UUID(bytes=content[offset:offset+16]))
-                    cache.setdefault(world, {'status':'ok', 'file':str(uuid.UUID(bytes=content[offset+16:offset+32])), 'version':struct.unpack_from('<I', content, offset+32)[0], 'checked':0})
+    try:
+        seed_catalog(cache, args.output)
+        if args.output.resolve() != PUBLISHED_CATALOG.resolve():
+            seed_catalog(cache, PUBLISHED_CATALOG)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f'Unable to read an existing catalog: {error}\n')
     state = json.loads(args.state.read_text(encoding='utf-8')) if args.state.exists() else {'pools':{}, 'next':0, 'notBefore':0}
-    if state.get('notBefore', 0) > time.time():
+    if args.fetch and state.get('notBefore', 0) > time.time():
         print('Collection cooldown is active. Wait until ' + time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(state['notBefore'])))
         return
     if args.restart_discovery:
         state['pools'] = {}; state['next'] = 0
-    api = Api(args.contact, args.delay)
+    authors = state.setdefault('authors', {})
+    pending_authors = deque(author for author, progress in authors.items() if not progress.get('done'))
     known = {w for w, entry in cache.items() if WORLD.fullmatch(w) and entry.get('status') == 'ok'}
+    for world in known:
+        queue_author(cache[world].get('authorId'), authors, pending_authors)
+    catalog_worlds = sorted(world for world in known if not (cache[world].get('authorId') or cache[world].get('authorChecked'))) if args.backfill_authors else []
+    if args.backfill_authors:
+        print(f'{len(known):,} cataloged worlds; {len(catalog_worlds):,} need an author lookup; {len(pending_authors):,} author listings pending.')
+    if not args.fetch:
+        print('Plan only: no requests, login prompts or files written.')
+        return
+    api = Api(args.contact, args.delay)
     requests = 0
     batch_requests = 0
     batch_number = 1
-    def selected():
-        return [w for w, entry in cache.items() if WORLD.fullmatch(w) and entry.get('status') == 'ok'][:target]
+    requested_world = None
     def save():
         atomic_write(args.cache, json.dumps(cache,separators=(',', ':'),sort_keys=True).encode())
         atomic_write(args.state, json.dumps(state,separators=(',', ':'),sort_keys=True).encode())
-        return export_index(args.output, selected(), cache)
     def begin_collection_request():
         nonlocal requests, batch_requests, batch_number
         if batch_requests >= args.max_requests:
@@ -282,122 +350,130 @@ def main():
         requests += 1
         batch_requests += 1
         return True
+    def list_worlds(pool, progress, author=None):
+        params = {k:v for k,v in pool.items() if k != 'endpoint'}
+        params.update(n=PAGE_SIZE, offset=progress['offset'], order='descending')
+        try:
+            rows = api.request(pool['endpoint'] + '?' + urllib.parse.urlencode(params))
+        except urllib.error.HTTPError as error:
+            if error.code == 400 or api.failure_kind == 'pagination-restriction':
+                progress.update(done=True, doneReason='listing-rejected')
+                if error.code == 400:
+                    print(f'Listing rejected at offset {progress["offset"]}; skipping it.',flush=True)
+                    save()
+                    return
+            raise
+        request_succeeded(backoff_path)
+        if not isinstance(rows, list) or len(rows) > PAGE_SIZE:
+            raise ValueError('Unexpected listing page')
+        page_ids = sorted(row['id'] for row in rows if isinstance(row, dict) and isinstance(row.get('id'), str))
+        fingerprint = hashlib.sha256('\n'.join(page_ids).encode()).hexdigest()
+        repeated_page = bool(page_ids) and progress.get('lastPageFingerprint') == fingerprint
+        wrong_author = author and bool(rows) and not any(
+            isinstance(row, dict) and isinstance(row.get('authorId'), str) and row['authorId'].lower() == author
+            for row in rows
+        )
+        added = sum(record_world(row, cache, authors, pending_authors, author) for row in rows) if not wrong_author else 0
+        if author:
+            state['authorWorldsAdded'] = state.get('authorWorldsAdded', 0) + added
+        progress['offset'] += len(rows)
+        progress['lastPageFingerprint'] = fingerprint
+        if len(rows) < PAGE_SIZE or repeated_page or wrong_author:
+            reason = 'author-filter-mismatch' if wrong_author else 'repeated-identical-page' if repeated_page else 'end-of-list'
+            progress.update(done=True, doneReason=reason)
+        save()
+        source = 'author listing' if author else 'listing'
+        print(f'Batch {batch_number}: {batch_requests}/{args.max_requests} requests ({requests} total), {source} +{added} worlds.',flush=True)
+
+    def list_author():
+        author = pending_authors[0]
+        progress = authors[author]
+        list_worlds(dict(endpoint='worlds', sort='publicationDate', releaseStatus='public', userId=author), progress, author)
+        if progress.get('done'):
+            pending_authors.popleft()
+
+    def world_metadata(world):
+        nonlocal requested_world
+        requested_world = world
+        try:
+            row = api.request('worlds/' + world)
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return None
+            raise
+        request_succeeded(backoff_path)
+        if not isinstance(row, dict) or row.get('id') != world:
+            raise ValueError('World metadata ID mismatch')
+        return row
+
     try:
         # A restart during a scheduled break must respect its remaining duration.
         if state.get('batchPauseUntil',0) > time.time():
             wait_for_batch_pause(state['batchPauseUntil'])
         state.pop('batchPauseUntil',None)
-        remaining_pools = [pool for pool in pools if not state['pools'].get(json.dumps(pool,sort_keys=True,separators=(',', ':')),{}).get('done',False) and state['pools'].get(json.dumps(pool,sort_keys=True,separators=(',', ':')),{}).get('offset',0) < args.max_pages_per_source * 100]
+        general_progress = [state['pools'].setdefault(json.dumps(pool,sort_keys=True,separators=(',', ':')), {'offset':0}) for pool in pools]
+        remaining_pools = sum(not progress.get('done') for progress in general_progress)
         fresh_after = time.time() - 30 * 86400
         remaining_seeds = [world for world in seed_worlds if world not in known and cache.get(world,{}).get('checked',0) < fresh_after]
-        if len(known) >= target or (not remaining_pools and not remaining_seeds):
-            print('Collection complete for the supplied sources or storage ceiling. Keeping the available catalog; no login or request needed.')
+        if not remaining_pools and not remaining_seeds and not catalog_worlds and not pending_authors:
+            print('Collection complete for the supplied sources. No login or request needed.')
             return
-        print(f'Resuming with {len(remaining_pools)} listing pools and {len(remaining_seeds):,} unchecked queued worlds.')
+        print(f'Resuming with {remaining_pools} listing pools, {len(remaining_seeds):,} unchecked worlds and {len(pending_authors):,} pending authors.')
         if args.login:
             api.login()
-        while len(known) < target:
-            available = []
-            for index, pool in enumerate(pools):
-                key = json.dumps(pool,sort_keys=True,separators=(',', ':'))
-                progress = state['pools'].setdefault(key, {'offset':0, 'empty':0, 'done':False})
-                if not progress['done'] and progress['offset'] < args.max_pages_per_source * 100:
-                    available.append(index)
+        while True:
+            available = [index for index, progress in enumerate(general_progress) if not progress.get('done')]
             if not available:
-                print('Listing phase complete. Continuing any supplied world-ID queue within the same request budget.')
                 break
             index = next((i for i in available if i >= state['next']), available[0])
-            pool = pools[index]
-            state['next'] = (index + 1) % len(pools)
-            key = json.dumps(pool,sort_keys=True,separators=(',', ':'))
-            progress = state['pools'][key]
-            params = {k:v for k,v in pool.items() if k != 'endpoint'}
-            params.update(n=100, offset=progress['offset'], order='descending')
             if not begin_collection_request():
                 break
-            try:
-                rows = api.request(pool['endpoint'] + '?' + urllib.parse.urlencode(params))
-            except urllib.error.HTTPError as error:
-                if error.code == 400:
-                    progress['done'] = True
-                    print(f'Listing pool rejected at offset {progress["offset"]}; skipping it.',flush=True)
-                    save(); continue
-                raise
-            request_succeeded(backoff_path)
-            if not isinstance(rows, list):
-                raise ValueError('Listing did not return an array')
-            added = 0
-            for row in rows:
-                if not isinstance(row,dict) or row.get('releaseStatus') != 'public':
-                    continue
-                world = row.get('id','')
-                if not isinstance(world,str) or not WORLD.fullmatch(world):
-                    continue
-                parts = image_parts(row.get('thumbnailImageUrl')) or image_parts(row.get('imageUrl'))
-                if not parts:
-                    continue
-                if world not in known:
-                    if len(known) >= target:
-                        break
-                    added += 1
-                cache[world] = {'status':'ok','file':parts[0],'version':parts[1],'checked':int(time.time())}
-                known.add(world)
-            progress['offset'] += len(rows)
-            progress['empty'] = progress['empty'] + 1 if not added else 0
-            # Global deduplication is not a reason to abandon a listing: deeper
-            # pages may still contain worlds not present in other listing pools.
-            page_ids = sorted(row.get('id','') for row in rows if isinstance(row,dict) and isinstance(row.get('id'),str))
-            fingerprint = hashlib.sha256('\n'.join(page_ids).encode()).hexdigest()
-            repeated_page = bool(page_ids) and progress.get('lastPageFingerprint') == fingerprint
-            progress['lastPageFingerprint'] = fingerprint
-            if len(rows) < 100 or repeated_page:
-                progress['done'] = True
-                progress['doneReason'] = 'end-of-list' if len(rows) < 100 else 'repeated-identical-page'
-            count = save()
-            print(f'Batch {batch_number}: {batch_requests}/{args.max_requests} requests ({requests} total), listing +{added} worlds; {count:,} worlds saved ({8+count*36:,} bytes; ceiling {target:,}).',flush=True)
+            state['next'] = (index + 1) % len(pools)
+            list_worlds(pools[index], general_progress[index])
+            if pending_authors and begin_collection_request():
+                list_author()
         # Second phase: additional UUIDs, using the SAME Api instance and budget.
         # The queue remains local. Only individual world IDs enter metadata requests.
         for seed_world in remaining_seeds:
-            if len(known) >= target:
-                break
-            if seed_world in known:
+            if cache.get(seed_world, {}).get('status') == 'ok':
                 continue
             if not begin_collection_request():
                 break
-            found_public = False
-            try:
-                row = api.request('worlds/' + seed_world)
-            except urllib.error.HTTPError as error:
-                if error.code != 404:
-                    raise
+            row = world_metadata(seed_world)
+            found_public = record_world(row, cache, authors, pending_authors)
+            if not found_public:
                 cache[seed_world] = {'status':'unavailable','checked':int(time.time())}
-            else:
-                request_succeeded(backoff_path)
-                if not isinstance(row,dict) or row.get('id') != seed_world:
-                    raise ValueError('World metadata ID mismatch')
-                parts = image_parts(row.get('thumbnailImageUrl')) or image_parts(row.get('imageUrl'))
-                if row.get('releaseStatus') == 'public' and parts:
-                    cache[seed_world] = {'status':'ok','file':parts[0],'version':parts[1],'checked':int(time.time())}
-                    known.add(seed_world)
-                    found_public = True
-                else:
-                    # No image details from nonpublic metadata enter the catalog/cache.
-                    cache[seed_world] = {'status':'unavailable','checked':int(time.time())}
             checkpoint = state.setdefault('seedProgress',{'completedRequests':0})
             checkpoint['completedRequests'] += 1
             checkpoint['lastCheckedWorld'] = seed_world
             checkpoint['lastCheckedAt'] = int(time.time())
-            count = save()
+            save()
             outcome = 'public image added' if found_public else 'unavailable or nonpublic'
-            print(f'Batch {batch_number}: {batch_requests}/{args.max_requests} requests ({requests} total), queued world {outcome}; {count:,} worlds saved ({8+count*36:,} bytes).',flush=True)
+            print(f'Batch {batch_number}: {batch_requests}/{args.max_requests} requests ({requests} total), queued world {outcome}.',flush=True)
+        for world in catalog_worlds:
+            # A public author listing can resolve several catalog entries in one request.
+            if pending_authors and begin_collection_request():
+                list_author()
+            entry = cache[world]
+            if entry.get('authorId'):
+                continue
+            if not begin_collection_request():
+                break
+            row = world_metadata(world)
+            record_world(row, cache, authors, pending_authors)
+            entry['authorChecked'] = True
+            save()
+            outcome = 'public author found' if entry.get('authorId') else 'public author unavailable'
+            print(f'Batch {batch_number}: {batch_requests}/{args.max_requests} requests ({requests} total), catalog world: {outcome}.',flush=True)
+        while pending_authors and begin_collection_request():
+            list_author()
 
     except urllib.error.HTTPError as error:
         failure = {'httpStatus':error.code, 'operation':api.operation, 'kind':api.failure_kind, 'at':int(time.time())}
         if api.operation == 'world listing':
-            failure.update(source=pool, offset=progress['offset'])
-            print('Refused listing: ' + json.dumps({'source':pool,'offset':progress['offset']},ensure_ascii=True))
+            print('World listing refused; its progress has been saved.')
         if api.operation == 'world metadata':
-            failure['worldId'] = seed_world
+            failure['worldId'] = requested_world
             print('Queued-world metadata request refused; progress before this ID is saved.')
         state['lastFailure'] = failure
         if api.failure_hint and error.code != 401:
@@ -430,7 +506,8 @@ def main():
         print('Stopped by maintainer; progress retained.')
     finally:
         try:
-            count = save()
+            save()
+            count = export_catalog(args.output, cache)
         except OSError as error:
             print(f'Final local save failed: {error}')
             print('Existing checkpoints are retained. After the file lock clears, use --export-only to rebuild from the saved cache without API requests.')
@@ -438,6 +515,10 @@ def main():
         finally:
             api.close()
         print(f'Catalog now has {count:,} worlds / {args.output.stat().st_size:,} bytes. {requests} collection requests this run.')
+        print(f'Author listings added {state.get("authorWorldsAdded", 0):,} worlds across runs; {len(pending_authors):,} authors remain queued.')
+        if args.backfill_authors:
+            remaining_worlds = sum(not (cache[world].get('authorId') or cache[world].get('authorChecked')) for world in catalog_worlds)
+            print(f'{remaining_worlds:,} catalog worlds still need an author lookup.')
 
 
 if __name__ == '__main__':

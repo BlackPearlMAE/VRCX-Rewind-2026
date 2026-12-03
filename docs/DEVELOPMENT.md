@@ -24,6 +24,10 @@ World names and world IDs identify real worlds for the existing opt-in thumbnail
 
 The optional Python maintainer tools under `scripts` build/maintain this catalog. They are not invoked by the website or deployment workflow. Their local outputs belong in ignored `private/`; do not commit databases, cookies, raw account responses or collection caches. Optional maintainer authentication is interactive and remains separate from website visitors.
 
+`scripts/discover-world-thumbnails.py` shows the collection plan without making requests unless `--fetch` is given. It explores public world listings and any supplied world IDs, and uses their author IDs to find other public worlds by the same creators. The local checkpoint stores the author IDs and search progress. The binary contains only world and thumbnail references. The default output is `private/world-thumbnails-candidate.bin`, seeded with the shipped catalog when collecting. Collection has no world-count or output-size cap. Request budgets, pacing, cooldowns and server pagination limits still apply. Review the candidate before publishing it, including the browser loader's 100,000-entry limit.
+
+Use `--backfill-authors` to start from the existing catalog instead of the general listings. It resolves worlds with missing author metadata, and the author listings can resolve other catalog entries from the same creator at the same time. Run this mode without `--fetch` for the remaining counts. Unavailable or nonpublic metadata is recorded as checked, with no author queued and the existing thumbnail reference preserved.
+
 ## Reproducibility
 
 Use `npm ci` with the checked-in lockfile. The project build performs TypeScript checking before bundling. Required fonts, music, WASM and lookup data are local static assets. No image proxy, production backend or VRChat account login is supplied by the site.

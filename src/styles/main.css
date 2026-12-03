@@ -907,10 +907,10 @@ html { scroll-snap-type: none; }
 .recap-stage { flex: 1; position: relative; display: grid; grid-template-columns: 20% 60% 20%; margin-inline: calc(-1 * var(--recap-gutter)); }
 .recap-stage > .story-content, .recap-stage > .opening-content { grid-column: 2; grid-row: 1; min-width: 0; }
 .page-wings { display: contents; }
-.page-wing { grid-row: 1; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 3rem; padding: 0; border: 0; background: transparent; color: #777; cursor: pointer; }
+.page-wing { grid-row: 1; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 3rem; padding: 0; border: 0; background: transparent; color: #999; cursor: pointer; }
 .page-wing-previous { grid-column: 1; justify-content: flex-start; padding-left: clamp(.75rem, 1.5vw, 1.75rem); }
 .page-wing-next { grid-column: 3; justify-content: flex-end; padding-right: clamp(.75rem, 1.5vw, 1.75rem); }
-.page-wing svg { position: fixed; top: 50dvh; transform: translateY(-50%); flex-shrink: 0; pointer-events: auto; }
+.page-wing svg { position: fixed; top: 50dvh; width: 1.75rem; height: 1.75rem; stroke-width: 2; transform: translateY(-50%); flex-shrink: 0; pointer-events: auto; }
 .page-wing-previous svg { left: clamp(.75rem, 1.5vw, 1.75rem); }
 .page-wing-next svg { right: clamp(.75rem, 1.5vw, 1.75rem); }
 .page-wing:hover:enabled { color: #bbb; }
@@ -1544,7 +1544,9 @@ body > .exclusion-flight { position: fixed; z-index: 1000; pointer-events: none;
 /* Narrow windows retain readable text and room outside content for page turning. */
 @media (max-width: 760px) {
   .is-recap-active > :is(.story-page, .opening-card):not(.share-page) > .recap-stage { grid-template-columns: 10% 80% 10%; }
-  .is-recap-active .recap-navigation .page-wing { width: 8vw; }
+  .is-recap-active .recap-navigation .page-wing { width: 10vw; }
+  .page-wing-previous svg { left: clamp(0px, calc(5vw - .875rem), .75rem); }
+  .page-wing-next svg { right: clamp(0px, calc(5vw - .875rem), .75rem); }
   .is-recap-active .friends-body { grid-template-columns: minmax(0, 1fr); margin-inline: 0; }
 }
 

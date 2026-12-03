@@ -1,4 +1,4 @@
-import { getVRChatImagesAllowed, onVRChatImagesChange, permittedImage } from './world-thumbnail';
+import { getVRChatImagesAllowed, onVRChatImagesChange, permittedBoopImage } from './world-thumbnail';
 
 /** The original rising boop confetti, with all available designs and session-only images. */
 export function createBoopParticles(section: HTMLElement) {
@@ -75,7 +75,7 @@ export function createBoopParticles(section: HTMLElement) {
   reduced.addEventListener('change', () => { if (reduced.matches) { stop(); cancelImages(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
   return {
-    update(values: readonly string[]) { stop(); cancelImages(); urls = [...new Set(values.map(permittedImage).filter((url): url is string => !!url))]; prepare(); },
+    update(values: readonly string[]) { stop(); cancelImages(); urls = [...new Set(values.map(permittedBoopImage).filter((url): url is string => !!url))]; prepare(); },
     setVisible(value: boolean) { visible = value; if (!value) { stop(); cancelImages(); } else prepare(); },
     schedule() { clearTimeout(timer); timer = window.setTimeout(burst, 350); },
     stop,

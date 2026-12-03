@@ -16,6 +16,7 @@ test('story precedes the data and one sound control mutes music and timeline', a
   await start(page);
   await expect(page.locator('.opening-card[aria-labelledby=opening-title]')).toBeHidden();
   const storyArrow = (await page.getByRole('button', { name: 'Previous page', exact: true }).locator('svg').boundingBox())!;
+  expect(storyArrow.width).toBe(28);
   expect(storyArrow.y + storyArrow.height / 2).toBeCloseTo(page.viewportSize()!.height / 2, 0);
   await expect(page.locator('.story-navigation-hint')).toContainText('Space');
   await expect(page.locator('.story-navigation-hint')).toContainText('Click or tap the side panels to navigate.');
@@ -66,9 +67,9 @@ test('mobile wings and arrow keys navigate while scrolling leaves the story in p
   await expect(page.locator('.story-page[aria-labelledby=story-title]')).toBeVisible();
   // The full right wing, including space away from its arrow, is clickable.
   const rightWing = await page.getByRole('button', { name: 'Next page', exact: true }).boundingBox();
-  expect(rightWing!.width).toBeCloseTo(390 * .08, 0);
+  expect(rightWing!.width).toBeCloseTo(390 * .10, 0);
   expect(rightWing!.x + rightWing!.width).toBeCloseTo(390, 0);
-  await page.mouse.click(rightWing!.x + 10, rightWing!.y + rightWing!.height / 2);
+  await page.mouse.click(rightWing!.x + 3, rightWing!.y + 20);
   await expect(page.locator('.opening-card[aria-labelledby=opening-title]')).toBeVisible();
   await expect(page.locator('.story-page[aria-labelledby=story-title]')).toBeHidden();
   await page.keyboard.press('ArrowLeft');

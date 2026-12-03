@@ -4,6 +4,7 @@ export interface NewFriendEntry {
   name: string;
   seconds: number;
   imageUrl?: string;
+  recentAvatarUrls?: string[];
   value?: number;
   detail?: string;
 }

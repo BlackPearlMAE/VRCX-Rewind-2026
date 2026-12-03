@@ -3,12 +3,31 @@ import { bundledWorldThumbnail } from '../data/world-thumbnail-index';
 /** Session-only opt-in. Controlled by the main-page image permission switch. */
 let imagesAllowed = false;
 const consentChanges = new EventTarget();
-const imageHosts = new Set(['api.vrchat.cloud', 'files.vrchat.cloud', 'assets.vrchat.com', 'd348imysud55la.cloudfront.net']);
-export function permittedImage(value: string) {
+const vrchatApiHost = 'api.vrchat.cloud';
+const imageHosts = new Set([vrchatApiHost, 'files.vrchat.cloud', 'assets.vrchat.com', 'd348imysud55la.cloudfront.net']);
+const vrchatApiImagePath = /^\/api\/1\/(image|file)\/file_[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\/\d+(?:\/(\d+|file))?$/;
+function validateImage(value: string, allowBoopFileVersion: boolean) {
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password && imageHosts.has(url.hostname) ? url.href : undefined;
+    if (url.protocol !== 'https:' || url.username || url.password || !imageHosts.has(url.hostname)) return undefined;
+    if (url.hostname === vrchatApiHost) {
+      const path = vrchatApiImagePath.exec(url.pathname);
+      if (url.port || !path) return undefined;
+      const [, endpoint, suffix] = path;
+      // VRCX stores a version URL without /file for custom boops.
+      if (endpoint === 'file' && suffix !== 'file' && !(allowBoopFileVersion && suffix === undefined)) return undefined;
+      if (endpoint === 'image' && suffix === 'file') return undefined;
+    }
+    return url.href;
   } catch { return undefined; }
+}
+
+export function permittedImage(value: string) {
+  return validateImage(value, false);
+}
+
+export function permittedBoopImage(value: string) {
+  return validateImage(value, true);
 }
 
 // A single display image per URL is reused between pages. No persistent cache or metadata API.
@@ -72,7 +91,10 @@ export function createWorldThumbnail(onStateChange: (state: WorldThumbnailState)
     setState('loading');
     try {
       let url = source.imageUrl ? permittedImage(source.imageUrl) : undefined;
-      if (!url && source.worldId) url = await bundledWorldThumbnail(source.worldId);
+      if (!url && source.worldId) {
+        const bundledUrl = await bundledWorldThumbnail(source.worldId);
+        if (bundledUrl) url = permittedImage(bundledUrl);
+      }
       if (token !== generation || !imagesAllowed || !visible) return;
       if (!url) { setState('failed'); return; }
       if (!navigator.onLine && !images.has(url)) { setState('failed'); return; }

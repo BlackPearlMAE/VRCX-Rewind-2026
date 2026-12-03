@@ -285,7 +285,12 @@ test('Friends highlights show details by default and load thumbnails only with i
     INSERT INTO gamelog_join_leave VALUES (2,'usr_new','New friend','2026-04-18T05:30:00.000Z','wrld_test:1','OnPlayerLeft',900000);
     CREATE TABLE "${account}_feed_avatar" (id INTEGER,user_id TEXT,created_at TEXT,current_avatar_thumbnail_image_url TEXT,current_avatar_image_url TEXT);
     INSERT INTO "${account}_feed_avatar" VALUES (1,'usr_friend','2026-10-01','https://files.vrchat.cloud/share-friend-old.png','');
-    INSERT INTO "${account}_feed_avatar" VALUES (2,'usr_new','2026-10-01','https://files.vrchat.cloud/share-friend-new.png','');`);
+    INSERT INTO "${account}_feed_avatar" VALUES (2,'usr_new','2026-10-01','https://files.vrchat.cloud/share-friend-new.png','');
+    INSERT INTO "${account}_feed_avatar" VALUES (3,'usr_friend','2026-09-20','https://files.vrchat.cloud/share-friend-expired.png','');
+    INSERT INTO "${account}_feed_avatar" VALUES (4,'usr_friend','2026-09-15','https://files.vrchat.cloud/share-friend-old.png','');
+    INSERT INTO "${account}_feed_avatar" VALUES (5,'usr_friend','2026-09-10','','https://files.vrchat.cloud/share-friend-september.png');
+    INSERT INTO "${account}_feed_avatar" VALUES (6,'usr_friend','2026-08-01','https://files.vrchat.cloud/share-friend-august.png','');
+    INSERT INTO "${account}_feed_avatar" VALUES (7,'usr_friend','2026-07-01','https://files.vrchat.cloud/share-friend-july.png','');`);
   const buffer=Buffer.from(db.export());db.close();
   await page.emulateMedia({reducedMotion:'reduce'});await page.goto('/');await enterSite(page);
   const remoteRequests:string[]=[];page.on('request',request=>{if(request.url().includes('vrchat.cloud'))remoteRequests.push(request.url());});
@@ -297,30 +302,72 @@ test('Friends highlights show details by default and load thumbnails only with i
   const canvas=page.locator('.share-card-canvas');
   await expect(canvas).toHaveAttribute('data-friends-winner-layout','split');
   await expect(page.locator('.share-friend-picture-row')).toHaveCount(2);
-  await expect(page.getByRole('button',{name:'Show all friends',exact:true})).toHaveAttribute('aria-pressed','false');
+  await expect(page.locator('.share-friend-picture-row span')).toHaveText(['New friend','Synthetic friend']);
+  const picturePanel=page.getByRole('complementary',{name:'Card pictures',exact:true});
+  expect(await picturePanel.evaluate(panel=>panel.scrollHeight===panel.clientHeight)).toBe(true);
+  await expect(page.getByText('You can download profile pictures in VRCX and upload them here.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Show only missing pictures',exact:true})).toHaveCount(0);
   await expect(canvas).toHaveAttribute('aria-label',/MOST TIME TOGETHER.*Synthetic friend.*1 h together.*TOP NEW FRIEND BY TIME.*New friend.*0 h together/);
   expect(remoteRequests).toEqual([]);
   const picture=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=80;c.height=80;const x=c.getContext('2d')!;x.fillStyle='#32b8bd';x.fillRect(0,0,80,80);return c.toDataURL().split(',')[1]!;});
-  await page.route('https://files.vrchat.cloud/share-friend-*',route=>route.fulfill({status:200,contentType:'image/png',headers:{'access-control-allow-origin':'https://different-origin.invalid'},body:Buffer.from(picture,'base64')}));
+  const uploadPicture=(name: string)=>page.getByRole('button',{name:`Upload profile picture for ${name}`,exact:true});
+  const saved=page.locator('.share-friend-picture-row').filter({hasText:'Synthetic friend'});
+  const newFriend=page.locator('.share-friend-picture-row').filter({hasText:'New friend'});
+  await expect(uploadPicture('Synthetic friend')).toBeVisible();
+  await expect(saved.locator('img')).toHaveCount(0);
+  expect(await saved.evaluate(row=>{
+    const name=row.querySelector('span')!.getBoundingClientRect();
+    const upload=row.querySelector('.share-friend-upload')!.getBoundingClientRect();
+    return upload.left===name.left && upload.top>name.bottom;
+  })).toBe(true);
+  await page.route('https://files.vrchat.cloud/share-friend-*',route=>{
+    if(route.request().url().endsWith('-expired.png'))return route.fulfill({status:404,body:'Image unavailable'});
+    return route.fulfill({contentType:'image/png',headers:{'access-control-allow-origin':'https://different-origin.invalid'},body:Buffer.from(picture,'base64')});
+  });
   await page.getByLabel('Load world and avatar pictures from VRChat').check();
   await expect(page.locator('.share-picture-status')).toHaveText('No saved avatar pictures could be loaded. You can upload your own.');
-  await expect.poll(()=>remoteRequests.length).toBe(4);
+  await expect(saved.locator('img')).toHaveCount(3);
+  await expect(newFriend.locator('img')).toHaveCount(1);
   await expect(page.locator('.share-download')).toBeHidden();
   await expect(page.locator('.share-export-note')).toContainText('technical limitations');
   await canvas.screenshot({path:'test-results/friends-card-split.png'});
   await page.getByRole('button',{name:'Open screenshot view',exact:true}).click();
   await expect(page.getByRole('dialog',{name:'Save your card with a screenshot'})).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.locator('.share-friend-picture-row')).toHaveCount(0);
-  await expect(page.locator('.share-missing-pictures')).toBeHidden();
+  await expect(page.locator('.share-friend-picture-row')).toHaveCount(2);
+  expect(await saved.locator('img').evaluateAll(images=>images.map(image=>image.getAttribute('src')?.split('/').pop()))).toEqual([
+    'share-friend-old.png','share-friend-september.png','share-friend-august.png',
+  ]);
+  expect(remoteRequests.some(url=>url.endsWith('-july.png'))).toBe(false);
+  for(const width of [1920,390]) {
+    await page.setViewportSize({width,height:width===390 ? 844 : 1080});
+    const layout=await saved.evaluate(row=>{
+      const upload=row.querySelector('.share-friend-upload')!.getBoundingClientRect();
+      const rowRight=row.getBoundingClientRect().right;
+      return [...row.querySelectorAll('.share-friend-avatar-options button')].map(button=>{
+        const bounds=button.getBoundingClientRect();
+        return {
+          width:bounds.width,height:bounds.height,radius:getComputedStyle(button).borderRadius,
+          alongside:bounds.left>upload.right && bounds.bottom>upload.top && bounds.top<upload.bottom && bounds.right<=rowRight,
+        };
+      });
+    });
+    expect(layout).toEqual(Array(3).fill({width:46,height:46,radius:'50%',alongside:true}));
+  }
+  await page.setViewportSize({width:1920,height:1080});
+  const olderAvatar=saved.getByRole('button',{name:'Use recent avatar 2 for Synthetic friend',exact:true});
+  await olderAvatar.click();
+  await expect(olderAvatar).toHaveAttribute('aria-pressed','true');
+  await expect(olderAvatar).toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const requestsBeforeRevoking=remoteRequests.length;
   await page.locator('.share-load-avatars').evaluate((input:HTMLInputElement)=>{input.checked=false;input.dispatchEvent(new Event('change',{bubbles:true}));});
   await expect(page.locator('.share-friend-picture-row')).toHaveCount(2);
-  await page.getByRole('button',{name:'Show all friends',exact:true}).click();
-  await expect(page.locator('.share-friend-picture-row')).toHaveCount(2);
+  await expect(saved.locator('img')).toHaveCount(0);
   const localPicture=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=80;c.height=320;const x=c.getContext('2d')!;x.fillStyle='#2050e0';x.fillRect(0,0,80,320);x.fillStyle='#ed2040';x.fillRect(0,0,80,80);return c.toDataURL().split(',')[1]!;});
   for(const name of ['Synthetic friend','New friend']) {
     const chooser=page.waitForEvent('filechooser');
-    await page.getByRole('button',{name:`Upload profile picture for ${name}`,exact:true}).click();
+    await uploadPicture(name).click();
     await (await chooser).setFiles({name:'friend.png',mimeType:'image/png',buffer:Buffer.from(localPicture,'base64')});
     await expect(page.locator('.share-friend-upload-status')).toHaveText('Friend picture updated.');
     if(name==='Synthetic friend')await expect(page.locator('.share-friend-picture-row').filter({hasText:name})).toContainText('Uploaded picture');
@@ -329,27 +376,33 @@ test('Friends highlights show details by default and load thumbnails only with i
   expect(await canvas.evaluate((c:HTMLCanvasElement)=>Array.from(c.getContext('2d')!.getImageData(100,550,1,1).data))).toEqual([237,32,64,255]);
   expect(await canvas.evaluate((c:HTMLCanvasElement)=>Array.from(c.getContext('2d')!.getImageData(600,550,1,1).data))).toEqual([237,32,64,255]);
   expect(await canvas.evaluate((c:HTMLCanvasElement)=>Array.from(c.getContext('2d')!.getImageData(140,857,1,1).data))).toEqual([32,80,224,255]);
-  await expect(page.locator('.share-missing-pictures')).toBeHidden();
-  await expect(page.locator('.share-friend-picture-row')).toHaveCount(0);
+  await expect(page.locator('.share-friend-picture-row')).toHaveCount(2);
   await page.locator('.share-load-avatars').evaluate((input:HTMLInputElement)=>{input.checked=false;input.dispatchEvent(new Event('change',{bubbles:true}));});
-  await expect(page.locator('.share-friend-picture-row')).toHaveCount(0);
+  await expect(page.locator('.share-friend-picture-row')).toHaveCount(2);
   expect(await canvas.evaluate((c:HTMLCanvasElement)=>c.toDataURL().startsWith('data:image/png'))).toBe(true);
   const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'Download PNG',exact:true}).click();await downloaded;
-  await page.getByRole('button',{name:'Your stats',exact:true}).click();await expect(page.locator('.share-friend-pictures')).toBeHidden();
+  await page.getByRole('button',{name:'Your stats',exact:true}).click();await expect(page.locator('.share-friend-pictures')).toBeVisible();
   await expect(canvas).toHaveAttribute('aria-label',/TIME TOGETHER.*Synthetic friend.*NEW FRIENDS BY TIME.*New friend.*TIME IN WORLDS/);
-  await page.getByRole('button',{name:'Friends',exact:true}).click();await expect(page.locator('.share-friend-picture-row')).toHaveCount(0);
+  await page.getByRole('button',{name:'Friends',exact:true}).click();await expect(page.locator('.share-friend-picture-row')).toHaveCount(2);
   await page.screenshot({path:'test-results/friend-uploads-desktop.png',fullPage:true});
   await page.setViewportSize({width:390,height:844});
-  await expect(page.locator('.share-missing-pictures')).toBeHidden();
+  await expect(page.locator('.share-friend-pictures')).toBeVisible();
+  await expect(uploadPicture('Synthetic friend')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:'test-results/friend-uploads-mobile.png',fullPage:true});
-  expect(remoteRequests).toHaveLength(4);
+  expect(remoteRequests).toHaveLength(requestsBeforeRevoking);
   await page.getByRole('button',{name:'Back to start',exact:true}).click();
   await page.getByRole('button',{name:'Choose a new database',exact:true}).click();
   await startDemo(page);await page.getByRole('button',{name:'Go to Share',exact:true}).click();
   await page.getByRole('button',{name:'Friends',exact:true}).click();
   await expect(page.locator('.share-friend-picture-row')).toHaveCount(10);
   await expect(page.locator('.share-friend-picture-row')).not.toContainText(['Uploaded picture']);
+  await page.setViewportSize({width:1280,height:720});
+  expect(await picturePanel.evaluate(panel=>panel.scrollHeight>panel.clientHeight && panel.getBoundingClientRect().bottom<=innerHeight)).toBe(true);
+  await picturePanel.focus();
+  await page.keyboard.press('End');
+  await expect.poll(()=>picturePanel.evaluate(panel=>panel.scrollTop)).toBeGreaterThan(0);
+  await expect(picturePanel.getByRole('button',{name:/Upload profile picture for/}).last()).toBeInViewport();
 });
 
 

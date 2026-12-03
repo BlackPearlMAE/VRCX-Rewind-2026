@@ -3,6 +3,7 @@ import { bundledWorldThumbnail } from '../../data/world-thumbnail-index';
 import { addPageKeyboardNavigation } from '../../components/page-navigation';
 import { getVRChatImagesAllowed, setVRChatImagesAllowed, onVRChatImagesChange, permittedImage } from '../../components/world-thumbnail';
 import type { OwnAvatarPicture, OwnShareProfile } from '../../data/own-avatar-query';
+import type { NewFriendEntry } from '../../data/friends-data';
 import { defaultShareColors, drawShareCard, type ShareCardData, type ShareCardKind, type ShareFriendRegion } from '../../export/share-card';
 
 export function createSharePage(onPrevious: () => void, onShow: () => void, loadProfile: () => Promise<OwnShareProfile>, onExclude?: (person: {userId: string; name: string}, trigger: HTMLElement, picture?: HTMLImageElement) => void) {
@@ -12,7 +13,7 @@ export function createSharePage(onPrevious: () => void, onShow: () => void, load
   section.innerHTML = `<button type="button" class="share-back">Back to recap</button><div class="recap-stage"><div class="share-content">
     <header class="share-page-heading"><p class="share-eyebrow">VRCX REWIND 2026</p><h2 id="share-title">Your rewind, ready to share.</h2></header>
 
-    <div class="share-workspace"><aside class="share-missing-pictures" aria-label="Missing pictures" hidden><h3>Missing pictures</h3><fieldset class="share-friend-pictures" hidden><legend>Friend pictures</legend><button type="button" class="share-friends-show-all" aria-pressed="false">Show all friends</button><div class="share-friend-picture-list"></div><input class="share-friend-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden><p class="share-friend-upload-status" role="status"></p><p class="share-local-note">Pictures you choose stay in this tab.</p></fieldset><fieldset class="share-world-pictures" hidden><legend>World pictures</legend><div class="share-world-picture-list"></div><input class="share-world-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden><p class="share-world-upload-status" role="status"></p><p class="share-local-note">Pictures you choose stay in this tab.</p></fieldset></aside><figure class="share-preview"><canvas class="share-card-canvas" width="1080" height="1350"></canvas><div class="share-friend-targets" aria-label="Exclude users from this recap"></div></figure>
+    <div class="share-workspace"><aside class="share-missing-pictures" aria-label="Missing pictures" tabindex="0" hidden><h3>Missing pictures</h3><fieldset class="share-friend-pictures" hidden><legend>Friend pictures</legend><p class="share-friend-picture-hint">You can download profile pictures in VRCX and upload them here.</p><div class="share-friend-picture-list"></div><input class="share-friend-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden><p class="share-friend-upload-status" role="status"></p><p class="share-local-note">Pictures you choose stay in this tab.</p></fieldset><fieldset class="share-world-pictures" hidden><legend>World pictures</legend><div class="share-world-picture-list"></div><input class="share-world-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden><p class="share-world-upload-status" role="status"></p><p class="share-local-note">Pictures you choose stay in this tab.</p></fieldset></aside><figure class="share-preview"><canvas class="share-card-canvas" width="1080" height="1350"></canvas><div class="share-friend-targets" aria-label="Exclude users from this recap"></div></figure>
     <div class="share-editor"><fieldset class="share-card-picker"><legend>Choose a card</legend><div class="share-kind-buttons"><button type="button" data-kind="stats" aria-pressed="true">Your stats</button><button type="button" data-kind="friends" aria-pressed="false">Friends</button><button type="button" data-kind="worlds" aria-pressed="false">Worlds</button></div></fieldset><hr class="share-settings-divider"><h3>Make it yours</h3>
       <label class="share-name-label">Name on card<input class="share-name" maxlength="48" placeholder="My 2026 in VRChat" autocomplete="off"></label>
       <hr class="share-settings-divider"><fieldset class="share-picture-picker"><legend>Profile picture</legend><label class="share-image-permission"><input type="checkbox" class="share-load-avatars"> Load world and avatar pictures from VRChat</label><p class="share-image-note">VRChat receives your IP address when images load.</p><p class="share-world-image-status" role="status"></p><p class="share-picture-status" role="status"></p><div class="share-picture-options"></div>
@@ -89,10 +90,14 @@ export function createSharePage(onPrevious: () => void, onShow: () => void, load
   const worldImages=new Map<string,HTMLImageElement>();
   const friendImages=new Map<string,HTMLImageElement>();
   const friendRequests=new Set<string>();
+  const friendAvatarLoads=new Map<string,Promise<HTMLImageElement | undefined>>();
+  const savedFriendAvatars=new Map<string,{image: HTMLImageElement; preview: HTMLImageElement}[]>();
+  const chosenFriendAvatars=new Map<string,HTMLImageElement>();
   const uploadedFriendImages=new Map<string,HTMLImageElement>();
   const uploadedWorldImages=new Map<string,HTMLImageElement>();
   let worldUploadGeneration=0,worldUploadTarget: string | undefined;
   const missingPanel=section.querySelector<HTMLElement>('.share-missing-pictures')!;
+  const picturePanelTitle=missingPanel.querySelector('h3')!;
   const worldPicker=section.querySelector<HTMLFieldSetElement>('.share-world-pictures')!;
   const worldList=section.querySelector<HTMLElement>('.share-world-picture-list')!;
   const worldFile=section.querySelector<HTMLInputElement>('.share-world-file')!;
@@ -114,37 +119,61 @@ export function createSharePage(onPrevious: () => void, onShow: () => void, load
       button.addEventListener('click',()=>{worldUploadTarget=entry.worldId;worldFile.click();});row.append(name,button);return row;
     }));
   }
-  let showAllFriendPictures=false, friendUploadGeneration=0, friendUploadTarget: string | undefined;
+  let friendUploadGeneration=0;
+  let friendUploadTarget: string | undefined;
   const friendPicker=section.querySelector<HTMLFieldSetElement>('.share-friend-pictures')!;
   const friendList=section.querySelector<HTMLElement>('.share-friend-picture-list')!;
-  const friendShowAll=section.querySelector<HTMLButtonElement>('.share-friends-show-all')!;
   const friendFile=section.querySelector<HTMLInputElement>('.share-friend-file')!;
   const friendUploadStatus=section.querySelector<HTMLElement>('.share-friend-upload-status')!;
+  const friendNameOrder=new Intl.Collator(undefined,{sensitivity:'base',numeric:true,ignorePunctuation:true});
   function cardFriends() {
-    const people=new Map<string,{userId:string;name:string;imageUrl?:string}>();
+    if(kind==='worlds')return [];
+    const people=new Map<string,NewFriendEntry>();
     for(const page of data.friends ?? [])if((kind==='stats' ? page.id==='time' || page.id==='added' : page.id==='time' || page.id==='added' || page.id==='overlap' || page.id==='mutuals') && page.status==='ready')
       for(const entry of page.entries.slice(0,kind==='stats' || kind==='highlights' ? (page.id==='time' || page.id==='added' ? 3 : 1) : page.id==='time' || page.id==='added' ? 5 : 1))if(!people.has(entry.userId))people.set(entry.userId,entry);
     return [...people.values()];
   }
   function renderFriendPicker(images: ReadonlyMap<string,HTMLImageElement>) {
-    friendPicker.hidden=kind==='worlds' || !cardFriends().some(person=>!images.has(person.userId));
+    const friends=cardFriends().sort((a,b)=>friendNameOrder.compare(a.name,b.name));
+    friendPicker.hidden=!friends.length;
     if(friendPicker.hidden){friendList.replaceChildren();return;}
-    friendShowAll.textContent=showAllFriendPictures ? 'Show only missing pictures' : 'Show all friends';
-    friendShowAll.setAttribute('aria-pressed',String(showAllFriendPictures));
-    const friends=cardFriends().filter(person=>showAllFriendPictures || !images.has(person.userId));
+    const focused=document.activeElement;
+    const focusedRow=focused?.closest<HTMLElement>('.share-friend-picture-row');
+    const focusedIndex=focusedRow ? [...focusedRow.querySelectorAll('button')].findIndex(button=>button===focused) : -1;
     const rows=friends.map(person=>{
       const row=document.createElement('div');row.className='share-friend-picture-row';row.dataset.userId=person.userId;
       const label=document.createElement('div'),name=document.createElement('span'),status=document.createElement('small');
       name.textContent=person.name;status.textContent=uploadedFriendImages.has(person.userId) ? 'Uploaded picture' : images.has(person.userId) ? 'Saved avatar' : 'Missing picture';
       label.append(name,status);
-      const button=document.createElement('button');button.type='button';button.textContent='Upload profile picture';button.setAttribute('aria-label',`Upload profile picture for ${person.name}`);
-      button.addEventListener('click',()=>{friendUploadTarget=person.userId;friendFile.click();});
-      row.append(label,button);return row;
+      const actions=document.createElement('div');actions.className='share-friend-picture-actions';
+      const button=document.createElement('button');button.type='button';button.className='share-friend-upload';button.textContent='Upload profile picture';button.setAttribute('aria-label',`Upload profile picture for ${person.name}`);
+      button.addEventListener('click',()=>{
+        friendUploadTarget=person.userId;
+        friendUploadGeneration++;
+        friendFile.click();
+      });
+      const options=document.createElement('div');options.className='share-picture-options share-friend-avatar-options';
+      for(const [index,{image,preview}] of (savedFriendAvatars.get(person.userId) ?? []).entries()) {
+        const choice=document.createElement('button');choice.type='button';
+        choice.setAttribute('aria-label',`Use recent avatar ${index+1} for ${person.name}`);
+        choice.setAttribute('aria-pressed',String(images.get(person.userId)===image));
+        choice.append(preview);
+        choice.addEventListener('click',()=>{
+          if(friendUploadTarget===person.userId)friendUploadGeneration++;
+          uploadedFriendImages.delete(person.userId);
+          chosenFriendAvatars.set(person.userId,image);
+          friendUploadStatus.textContent='Friend picture updated.';
+          render();
+        });
+        options.append(choice);
+      }
+      actions.append(button,options);row.append(label,actions);return row;
     });
-    if(!rows.length) {
-      const empty=document.createElement('p');empty.className='share-local-note';empty.textContent=cardFriends().length ? 'Everyone on this card has a picture.' : 'No friends to display on this card.';
-      friendList.replaceChildren(empty);
-    } else friendList.replaceChildren(...rows);
+    friendList.replaceChildren(...rows);
+    if(focusedIndex>=0) {
+      const buttons=rows.find(row=>row.dataset.userId===focusedRow?.dataset.userId)?.querySelectorAll('button');
+      (buttons?.[focusedIndex] ?? buttons?.[0] ?? friendList.querySelector('button'))?.focus({preventScroll:true});
+    }
   }
   let friendGeneration=0;
   const worldRequests=new Map<string,Promise<void>>();
@@ -163,10 +192,12 @@ export function createSharePage(onPrevious: () => void, onShow: () => void, load
     const colors=customColors ?? defaultShareColors(kind);
     gradient.value=colors.gradientColor;shadow.value=colors.shadowColor;
     gradientPicker.sync(gradient.value);shadowPicker.sync(shadow.value);
-    const activeFriendImages=new Map([...friendImages,...uploadedFriendImages]);
+    const activeFriendImages=new Map([...friendImages,...uploadedFriendImages,...chosenFriendAvatars]);
     const activeWorldImages=new Map([...worldImages,...uploadedWorldImages]);
     renderFriendPicker(activeFriendImages);renderWorldPicker(activeWorldImages);
     missingPanel.hidden=friendPicker.hidden && worldPicker.hidden;
+    picturePanelTitle.textContent=friendPicker.hidden ? 'Missing pictures' : 'Card pictures';
+    missingPanel.setAttribute('aria-label',picturePanelTitle.textContent);
     const regions: ShareFriendRegion[]=[];
     drawShareCard(canvas,kind,data,{onFriendRegion:onExclude ? region=>regions.push(region) : undefined,name:name.value,picture:selectedPicture,worldImages:activeWorldImages,friendImages:activeFriendImages,friendNames:true,gradientColor:gradient.value,shadowColor:shadow.value});
     section.style.setProperty('--share-card-ratio',String(canvas.width/canvas.height));
@@ -204,11 +235,12 @@ export function createSharePage(onPrevious: () => void, onShow: () => void, load
           const winner=data.worlds?.some(page=>(page.id==='time' || page.id==='visits') && page.entries[0]?.worldId===entry.worldId);
           if(winner && url)url=url.replace(/\/api\/1\/image\/(file_[0-9a-f-]+)\/(\d+)\/\d+$/i,'/api/1/file/$1/$2/file');
           if(revision!==worldGeneration || !getVRChatImagesAllowed())return;
-          if(!url)return;
-          let image=await loadImage(url,true);
+          const imageUrl=url && permittedImage(url);
+          if(!imageUrl)return;
+          let image=await loadImage(imageUrl,true);
           if(image)image.dataset.exportSafe='true';
           else if(revision===worldGeneration && getVRChatImagesAllowed()) {
-            image=await loadImage(url,false);
+            image=await loadImage(imageUrl,false);
             if(image)image.dataset.exportSafe='false';
           }
           if(revision===worldGeneration && getVRChatImagesAllowed() && image)worldImages.set(entry.worldId,image);
@@ -220,20 +252,58 @@ export function createSharePage(onPrevious: () => void, onShow: () => void, load
     }
     worldImageStatus();await Promise.all(jobs);
   }
+  function loadFriendAvatar(url: string) {
+    let request=friendAvatarLoads.get(url);
+    if(!request) {
+      request=(async()=>{
+        const revision=friendGeneration;
+        let image=await loadImage(url,true);
+        if(image)image.dataset.exportSafe='true';
+        else if(revision===friendGeneration && getVRChatImagesAllowed()) {
+          image=await loadImage(url,false);
+          if(image)image.dataset.exportSafe='false';
+        }
+        return image;
+      })();
+      friendAvatarLoads.set(url,request);
+    }
+    return request;
+  }
   async function prepareFriendImages() {
     if(section.hidden || kind==='worlds' || !getVRChatImagesAllowed())return;
     const revision=friendGeneration;
-    const entries=new Map(cardFriends().map(entry=>[entry.userId,entry]));
-    await Promise.all([...entries.values()].map(async entry=>{
-      const url=entry.imageUrl && permittedImage(entry.imageUrl);
-      if(!url)return;
-      const key=entry.userId+'|'+url;if(friendRequests.has(key))return;friendRequests.add(key);
-      let image=await loadImage(url,true);
-      if(image)image.dataset.exportSafe='true';
-      else if(revision===friendGeneration && getVRChatImagesAllowed()) {
-        image=await loadImage(url,false);if(image)image.dataset.exportSafe='false';
+    await Promise.all(cardFriends().map(async entry=>{
+      const urls=new Set<string>();
+      for(const candidate of entry.recentAvatarUrls ?? (entry.imageUrl ? [entry.imageUrl] : [])) {
+        const url=permittedImage(candidate);
+        if(url)urls.add(url);
       }
-      if(revision===friendGeneration && getVRChatImagesAllowed() && image) {friendImages.set(entry.userId,image);render();}
+      if(!urls.size)return;
+      const candidates=[...urls];
+      const key=JSON.stringify([entry.userId,candidates]);if(friendRequests.has(key))return;friendRequests.add(key);
+      const defaultUrl=entry.imageUrl && permittedImage(entry.imageUrl);
+      if(defaultUrl)void loadFriendAvatar(defaultUrl).then(image=>{
+        if(revision===friendGeneration && getVRChatImagesAllowed() && image) {
+          friendImages.set(entry.userId,image);
+          render();
+        }
+      });
+      const loaded: {image: HTMLImageElement; preview: HTMLImageElement}[]=[];
+      for(let i=0;i<candidates.length && loaded.length<3;) {
+        const batch=candidates.slice(i,i+3-loaded.length);
+        i+=batch.length;
+        const images=await Promise.all(batch.map(loadFriendAvatar));
+        if(revision!==friendGeneration || !getVRChatImagesAllowed())return;
+        for(const image of images)if(image) {
+          const preview=image.cloneNode() as HTMLImageElement;
+          preview.alt='';
+          loaded.push({image,preview});
+        }
+        if(loaded.length) {
+          savedFriendAvatars.set(entry.userId,[...loaded]);
+          render();
+        }
+      }
     }));
   }
   worldFile.addEventListener('change',async()=>{
@@ -248,7 +318,6 @@ export function createSharePage(onPrevious: () => void, onShow: () => void, load
       image.dataset.exportSafe='true';uploadedWorldImages.set(worldId,image);worldUploadStatus.textContent='World picture updated.';render();
     } finally {URL.revokeObjectURL(url);}
   });
-  friendShowAll.addEventListener('click',()=>{showAllFriendPictures=!showAllFriendPictures;render();});
   friendFile.addEventListener('change',async()=>{
     const userId=friendUploadTarget,file=friendFile.files?.[0],revision=++friendUploadGeneration;friendFile.value='';
     if(!userId || !file)return;
@@ -260,6 +329,7 @@ export function createSharePage(onPrevious: () => void, onShow: () => void, load
       const image=await loadImage(url,false);
       if(revision!==friendUploadGeneration || !cardFriends().some(person=>person.userId===userId))return;
       if(!image) {friendUploadStatus.textContent='This picture could not be opened. Try another image up to 8192 × 8192.';return;}
+      chosenFriendAvatars.delete(userId);
       image.dataset.exportSafe='true';uploadedFriendImages.set(userId,image);
       friendUploadStatus.textContent='Friend picture updated.';render();
     } finally {URL.revokeObjectURL(url);}
@@ -332,13 +402,16 @@ export function createSharePage(onPrevious: () => void, onShow: () => void, load
   onVRChatImagesChange(()=>{
     syncImagePermission();
     worldGeneration++; worldLoading=0; worldRequests.clear(); worldImages.clear(); friendGeneration++; friendRequests.clear(); friendImages.clear();
+    friendAvatarLoads.clear();savedFriendAvatars.clear();chosenFriendAvatars.clear();
     generation++; requested=false; [...pendingImages].forEach(cancel=>cancel()); pictureOptions.replaceChildren();
     if(selectedSource==='remote')selectPicture();
     render();
     if(!section.hidden) { void preparePictures(); void prepareWorldImages(); void prepareFriendImages(); }
   });
   section.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach(button=>button.addEventListener('click',()=>{
-    kind=button.dataset.kind as ShareCardKind;openedCards.add(kind);
+    const nextKind=button.dataset.kind as ShareCardKind;
+    if(kind!==nextKind)missingPanel.scrollTop=0;
+    kind=nextKind;openedCards.add(kind);
     section.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
     downloadStatus.textContent=''; render(); void prepareWorldImages(); void prepareFriendImages();
   }));
@@ -378,7 +451,10 @@ export function createSharePage(onPrevious: () => void, onShow: () => void, load
     show() { section.hidden=false; onShow(); render(); section.focus({preventScroll:true}); void prepareProfile(); void preparePictures(); void prepareWorldImages(); void prepareFriendImages(); },
     hide() { gradientPicker.close();shadowPicker.close();section.hidden=true;if(screenshotDialog.open)screenshotDialog.close(); },
     setFixedName(value?: string) { fixedName=value; render(); },
-    update(values: Partial<ShareCardData>) { data={...data,...values}; render(); void prepareWorldImages(); void prepareFriendImages(); },
-    reset() { fixedName=undefined;name.readOnly=false;kind='stats';openedCards.clear();openedCards.add('stats');gradientPicker.close();shadowPicker.close();if(screenshotDialog.open)screenshotDialog.close();worldGeneration++; worldLoading=0; worldRequests.clear(); worldImages.clear(); friendGeneration++; friendRequests.clear(); friendImages.clear(); uploadedFriendImages.clear();uploadedWorldImages.clear();worldUploadGeneration++;worldUploadTarget=undefined;worldList.replaceChildren();worldUploadStatus.textContent='';friendUploadGeneration++;friendUploadTarget=undefined;showAllFriendPictures=false;friendList.replaceChildren();friendUploadStatus.textContent='';data={}; profileGeneration++; profile=undefined; nameEdited=false; pictureChoiceMade=false; generation++; uploadGeneration++; requested=false; [...pendingImages].forEach(cancel=>cancel()); name.value=''; customColors=undefined; pictureOptions.replaceChildren(); pictureStatus.textContent=''; downloadStatus.textContent=''; selectPicture(); },
+    update(values: Partial<ShareCardData>) {
+      data={...data,...values};
+      render(); void prepareWorldImages(); void prepareFriendImages();
+    },
+    reset() { fixedName=undefined;name.readOnly=false;kind='stats';openedCards.clear();openedCards.add('stats');gradientPicker.close();shadowPicker.close();if(screenshotDialog.open)screenshotDialog.close();worldGeneration++; worldLoading=0; worldRequests.clear(); worldImages.clear(); friendGeneration++; friendRequests.clear(); friendImages.clear(); friendAvatarLoads.clear();savedFriendAvatars.clear();chosenFriendAvatars.clear();uploadedFriendImages.clear();uploadedWorldImages.clear();worldUploadGeneration++;worldUploadTarget=undefined;worldList.replaceChildren();worldUploadStatus.textContent='';friendUploadGeneration++;friendUploadTarget=undefined;friendList.replaceChildren();friendUploadStatus.textContent='';data={}; profileGeneration++; profile=undefined; nameEdited=false; pictureChoiceMade=false; generation++; uploadGeneration++; requested=false; [...pendingImages].forEach(cancel=>cancel()); name.value=''; customColors=undefined; pictureOptions.replaceChildren(); pictureStatus.textContent=''; downloadStatus.textContent=''; selectPicture(); },
   };
 }

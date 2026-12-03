@@ -6,7 +6,7 @@ import { createPageProgress, recapPages } from '../../components/page-progress';
 import { addPageKeyboardNavigation } from '../../components/page-navigation';
 import { createFriendAvatar } from '../../components/friend-avatar';
 import { createRecapImagePermission } from '../../components/recap-image-permission';
-import { permittedImage } from '../../components/world-thumbnail';
+import { permittedBoopImage, permittedImage } from '../../components/world-thumbnail';
 import type { createTimelineSynth } from '../../components/timeline-synth';
 import type { FriendsPageData, NewFriendEntry } from '../../data/friends-data';
 
@@ -138,7 +138,7 @@ export function createFriendsPage(onBack: () => void, onPrevious: () => void, on
       if (cacheHelp) cacheHelp.hidden = !value;
       imagePermission.setAvailable(!!ready && (
         value.entries.some(entry => entry.imageUrl && permittedImage(entry.imageUrl)) ||
-        (definition.id === 'boops' && !!value.boopImages?.some(image => permittedImage(image.url)))
+        (definition.id === 'boops' && !!value.boopImages?.some(image => permittedBoopImage(image.url)))
       ));
       if (highlightsPerson) {
         topPerson.textContent = value?.entries[0]?.name ?? '';

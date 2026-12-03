@@ -49,7 +49,7 @@ export function* calculateFriendsChapterSteps(db: Database, account: string, now
     } finally { statement.free(); }
   }
   const pages = unavailableFriendsChapter();
-  const people = new Map<string, { name?: string; imageUrl?: string }>();
+  const people = new Map<string, { name?: string; recentAvatarUrls?: string[] }>();
   if (options.facts) options.facts.enrich = enrich;
   pages[0] = { ...calculateFriends(db, account, now, options), id: 'added' };
   yield pages[0];
@@ -222,24 +222,34 @@ export function* calculateFriendsChapterSteps(db: Database, account: string, now
 
   // The encounter scan can dominate the chapter, so start it after publishing the other topics.
   yield safe('strangers', () => {
-
     const inspected = recapQueries.find(item => item.name === 'Inspect the users counted as strangers')!.sql;
     const rows = query(inspected.replace('encounters AS (', 'encounters AS MATERIALIZED (').replace('inferred_status AS (', 'inferred_status AS MATERIALIZED (').replace('stranger_encounters AS (', 'stranger_encounters AS MATERIALIZED (').replace('SELECT t.user_id,', 'SELECT COUNT(*) OVER() AS unique_strangers,t.user_id,').replace(/;\s*$/, ' LIMIT 10;'));
     return { total: Number(rows[0]?.unique_strangers ?? 0), rankingStatus: 'ready', entries: entries(rows.map(row => ({ ...row, value: row.distinct_instances })), true) };
   });
   // Cache names and pictures independently of ranking scores and membership.
   function enrich(target: FriendsPageData[]) {
-    const images=new Map<string,string>();
+    const images = new Map<string, string[]>();
     try {
       const ids=[...new Set(target.flatMap(page=>page.entries.map(entry=>entry.userId)))].filter(id => !people.has(id));
       if(ids.length) {
         const bindings=Object.fromEntries(ids.map((id,index)=>[':image_person_'+index,id]));
-        for(const row of query(`SELECT user_id,image_url FROM (
-          SELECT user_id,COALESCE(NULLIF(current_avatar_thumbnail_image_url,''),NULLIF(current_avatar_image_url,'')) AS image_url,
-            ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at DESC,id DESC) AS position
+        // Keep extra candidates so expired images can be skipped in the Share picker.
+        for (const row of query(`WITH saved AS (
+          SELECT user_id,created_at,id,
+            COALESCE(NULLIF(current_avatar_thumbnail_image_url,''),NULLIF(current_avatar_image_url,'')) AS image_url
           FROM "${account}_feed_avatar" WHERE user_id IN (${Object.keys(bindings).join(',')})
-            AND COALESCE(NULLIF(current_avatar_thumbnail_image_url,''),NULLIF(current_avatar_image_url,'')) IS NOT NULL
-        ) WHERE position=1;`,bindings))images.set(String(row.user_id),String(row.image_url));
+        ), distinct_images AS (
+          SELECT *,ROW_NUMBER() OVER (PARTITION BY user_id,image_url ORDER BY created_at DESC,id DESC) AS occurrence
+          FROM saved WHERE image_url IS NOT NULL
+        ), recent AS (
+          SELECT *,ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at DESC,id DESC) AS position
+          FROM distinct_images WHERE occurrence=1
+        ) SELECT user_id,image_url FROM recent WHERE position<=12 ORDER BY user_id,position;`, bindings)) {
+          const userId = String(row.user_id);
+          const urls = images.get(userId) ?? [];
+          urls.push(String(row.image_url));
+          images.set(userId, urls);
+        }
       }
     } catch { /* Optional saved pictures never disable the statistics. */ }
 
@@ -252,11 +262,14 @@ export function* calculateFriendsChapterSteps(db: Database, account: string, now
           `SELECT display_name AS name FROM "${account}_friend_log_history" WHERE user_id=:person AND display_name<>'' ORDER BY created_at DESC,id DESC LIMIT 1;`,
           `SELECT display_name AS name FROM gamelog_join_leave WHERE user_id=:person AND display_name<>'' ORDER BY created_at DESC,id DESC LIMIT 1;`,
         ]) try { const row = query(sql, { ':person': entry.userId })[0]; if (row?.name) { person.name = String(row.name); break; } } catch { /* Optional label source. */ }
-        person.imageUrl=images.get(entry.userId);
+        person.recentAvatarUrls = images.get(entry.userId);
         people.set(entry.userId, person);
       }
       if (person.name && page.id !== 'added') entry.name = person.name;
-      if (person.imageUrl) entry.imageUrl = person.imageUrl;
+      if (person.recentAvatarUrls?.length) {
+        entry.imageUrl = person.recentAvatarUrls[0];
+        entry.recentAvatarUrls = person.recentAvatarUrls;
+      }
     }
   }
   if (options.enrich !== false) enrich(pages.slice(1));

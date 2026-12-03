@@ -102,36 +102,44 @@ test('Friends podium colors and chimes settle once, and hiding cancels the revea
 });
 
 test('the shared image permission enables avatars and revokes back to initials', async ({ page }) => {
-  let images = 0;
-  await page.route('https://files.vrchat.cloud/synthetic-*.png', async route => {
-    images++;
+  const avatarUrl = 'https://files.vrchat.cloud/synthetic-avatar.png';
+  const fileId = 'file_01234567-89ab-cdef-0123-456789abcdef';
+  const thumbnailUrl = `https://api.vrchat.cloud/api/1/image/${fileId}/1/256`;
+  const originalUrl = `https://api.vrchat.cloud/api/1/file/${fileId}/1/file`;
+  const metadataUrl = `https://api.vrchat.cloud/api/1/file/${fileId}/1`;
+  const imageRequests = new Set<string>();
+  await page.route(/^https:\/\/(?:api|files)\.vrchat\.cloud\//, async route => {
+    imageRequests.add(route.request().url());
     await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="teal"/></svg>' });
   });
   await mount(page);
-  await page.evaluate(() => (window as any).__friends.update({ status: 'ready', total: 1, rankingStatus: 'ready', source: 'import', entries: [{ userId: 'synthetic', name: 'Synthetic Friend', seconds: 3600, imageUrl: 'https://files.vrchat.cloud/synthetic-avatar.png' }] }));
-  await page.evaluate(async () => {
+  await page.evaluate(url => (window as any).__friends.update({ status: 'ready', total: 1, rankingStatus: 'ready', source: 'import', entries: [{ userId: 'synthetic', name: 'Synthetic Friend', seconds: 3600, imageUrl: url }] }), avatarUrl);
+  await page.evaluate(async urls => {
     const { createWorldThumbnail } = await import('/src/components/world-thumbnail.ts');
-    const thumbnail = createWorldThumbnail();
-    thumbnail.element.classList.add('synthetic-world-image');
-    document.querySelector('main')!.append(thumbnail.element);
-    thumbnail.update({ imageUrl: 'https://files.vrchat.cloud/synthetic-world.png', label: 'Synthetic world' });
-    thumbnail.setVisible(true);
-  });
-  expect(images).toBe(0);
+    for (const [kind, imageUrl] of Object.entries(urls)) {
+      const thumbnail = createWorldThumbnail(state => { thumbnail.element.dataset.state = state; });
+      thumbnail.element.dataset.syntheticImage = kind;
+      document.querySelector('main')!.append(thumbnail.element);
+      thumbnail.update({ imageUrl, label: 'Synthetic world' });
+      thumbnail.setVisible(true);
+    }
+  }, { thumbnail: thumbnailUrl, original: originalUrl, metadata: metadataUrl });
+  expect(imageRequests.size).toBe(0);
   const imageSwitch = page.getByRole('switch', { name: 'Load images from VRChat' });
   await expect(imageSwitch).toBeVisible();
   await imageSwitch.check();
   await expect(imageSwitch).toBeVisible();
   await expect(imageSwitch).toBeChecked();
   await expect(page.locator('.friends-avatar img')).toHaveCount(1);
-  await expect(page.locator('.synthetic-world-image img')).toHaveCount(1);
-  expect(images).toBe(2);
+  await expect(page.locator('[data-synthetic-image] img')).toHaveCount(2);
+  await expect(page.locator('[data-synthetic-image="metadata"]')).toHaveAttribute('data-state', 'failed');
+  expect(imageRequests).toEqual(new Set([avatarUrl, thumbnailUrl, originalUrl]));
   await imageSwitch.uncheck();
   await expect(imageSwitch).toBeVisible();
   await expect(imageSwitch).not.toBeChecked();
   await expect(page.locator('.friends-avatar img')).toHaveCount(0);
   await expect(page.locator('.friends-avatar')).toHaveText('SF');
-  await expect(page.locator('.synthetic-world-image img')).toHaveCount(0);
+  await expect(page.locator('[data-synthetic-image] img')).toHaveCount(0);
 });
 
 test('worker returns Friends data locally and resolves unavailable accounts', async ({ page }) => {
@@ -246,18 +254,20 @@ test('leaving before the boop delay cancels the pending burst', async ({ page })
 });
 
 test('boop images obey the shared image switch and reduced motion suppresses particles', async ({ page }) => {
+  const storedBoopUrl = 'https://api.vrchat.cloud/api/1/file/file_01234567-89ab-cdef-0123-456789abcdef/1';
   let requests = 0;
-  await page.route('https://files.vrchat.cloud/synthetic-boop-*.png', async route => {
+  await page.route(url => url.href === storedBoopUrl || url.href.startsWith('https://files.vrchat.cloud/synthetic-boop-'), async route => {
     requests++;
     await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"><circle cx="18" cy="18" r="16" fill="pink"/></svg>' });
   });
   await mount(page, false, 'boops');
-  await page.evaluate(() => (window as any).__friends.update({ status:'ready', total:5, source:'import', rankingStatus:'ready', entries:[{userId:'usr_a',name:'Synthetic',seconds:0,value:5}], boopImages:[...Array.from({length:12},(_,index)=>({url:`https://files.vrchat.cloud/synthetic-boop-${index}.png`,userId:'usr_a'})),{url:'https://unapproved.invalid/no.png'}] }));
+  await page.evaluate(url => (window as any).__friends.update({ status:'ready', total:5, source:'import', rankingStatus:'ready', entries:[{userId:'usr_a',name:'Synthetic',seconds:0,value:5}], boopImages:[...Array.from({length:11},(_,index)=>({url:`https://files.vrchat.cloud/synthetic-boop-${index}.png`,userId:'usr_a'})),{url,userId:'usr_a'},{url:'https://unapproved.invalid/no.png'}] }), storedBoopUrl);
   expect(requests).toBe(0);
   await page.evaluate(async () => (await import('/src/components/world-thumbnail.ts')).setVRChatImagesAllowed(true));
   await expect.poll(() => requests).toBe(12);
   await expect(page.locator('.boop-particle')).toHaveCount(12);
   await expect(page.locator('.boop-particle img')).toHaveCount(12);
+  await expect(page.locator(`.boop-particle img[src="${storedBoopUrl}"]`)).toHaveCount(1);
   await page.evaluate(async () => (await import('/src/components/world-thumbnail.ts')).setVRChatImagesAllowed(false));
   await expect(page.locator('.boop-particle img')).toHaveCount(0);
   await page.emulateMedia({ reducedMotion:'reduce' });

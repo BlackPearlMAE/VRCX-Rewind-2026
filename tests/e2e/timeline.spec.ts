@@ -165,7 +165,7 @@ test('local data replaces samples offline and clips visits at Berlin month and s
 
   await expect(page.getByRole('button', { name: '15 Apr to 21 Apr · 1 hours', exact: true })).toBeVisible();
 
-  await expect(page.locator('.timeline-month-button[data-status="future"]')).toHaveCount(1);
+  await expect(page.locator('.timeline-month-button').nth(1)).toHaveAttribute('data-status', 'missing');
 
   expect(requests).toEqual([]);
 
