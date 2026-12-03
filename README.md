@@ -2,6 +2,8 @@
 
 Your year in VRChat, revisited. A browser-based recap of your VRCX history, with local data processing and shareable highlights.
 
+[Open VRCX Rewind 2026](https://blackpearlmae.github.io/VRCX-Rewind-2026/)
+
 Select a compatible VRCX database, choose an account when needed, and explore your recorded time, personal records, Worlds and Friends. A fictional demo is available without importing a database. Share cards can be saved as PNGs or, where remote artwork prevents export, using the provided screenshot view.
 
 ## Data and privacy

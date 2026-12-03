@@ -20,6 +20,7 @@ test('share cards export offline, show friend details by default, and use local 
   for (const kind of ['Worlds', 'Friends', 'Your stats']) {
     await page.getByRole('button', { name: kind, exact: true }).click();
     await expect(canvas).toHaveAttribute('aria-label', /\. 1\. .+\. 2\. .+\. 3\./);
+    await expect(canvas).toHaveAttribute('aria-label', /blackpearlmae\.github\.io\/VRCX-Rewind-2026\/$/);
     await expect(canvas).not.toHaveAttribute('aria-label', /\. 0[123]\. /);
     await canvas.screenshot({path:`test-results/share-base-${kind.replaceAll(' ','-')}.png`});
     const downloaded = page.waitForEvent('download');
@@ -183,9 +184,22 @@ test('chosen gradient and number shadow update all cards and match the downloade
       const hasHighlights=!!(c.dataset.worldsWinnerLayout || c.dataset.friendsWinnerLayout);
       const stats=x.getImageData(64,hasHighlights ? 660 : 500,952,hasHighlights ? 60 : 138).data;let statsGreen=0;
       for(let i=0;i<stats.length;i+=4)if(stats[i]===0&&stats[i+1]===255&&stats[i+2]===0)statsGreen++;
-      return {background:Array.from(x.getImageData(1030,1160,1,1).data),green,yearGreen,statsGreen};
+      const footerWidth=c.width-90, footer=x.getImageData(45,c.height-38,footerWidth,32).data;
+      let footerGreen=0, footerOpaqueGreen=0, footerLeftGap=footerWidth;
+      for(let i=0;i<footer.length;i+=4) {
+        const red=footer[i]!, green=footer[i+1]!, blue=footer[i+2]!;
+        if(red===0 && green===255 && blue===0)footerOpaqueGreen++;
+        if(red<95 && green>165 && green<255 && blue<95) {
+          footerGreen++;
+          footerLeftGap=Math.min(footerLeftGap,(i/4)%footerWidth);
+        }
+      }
+      return {background:Array.from(x.getImageData(1030,1160,1,1).data),green,yearGreen,statsGreen,footerGreen,footerOpaqueGreen,footerLeftGap};
     });
     expect(pixels.background).not.toEqual(before); expect(pixels.green).toBeGreaterThan(50); expect(pixels.yearGreen).toBeGreaterThan(50); expect(pixels.statsGreen).toBeGreaterThan(50);
+    expect(pixels.footerGreen).toBeGreaterThan(50);
+    expect(pixels.footerOpaqueGreen).toBe(0);
+    expect(pixels.footerLeftGap).toBeLessThan(8);
   }
   const preview=await canvas.evaluate((c: HTMLCanvasElement)=>c.toDataURL().split(',')[1]!);
   const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'Download PNG',exact:true}).click();

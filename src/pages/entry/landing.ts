@@ -170,6 +170,7 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
     </dialog>  `;
 
   const imagePermission = main.querySelector<HTMLInputElement>('#allow-vrchat-images')!;
+  const demoButton = main.querySelector<HTMLButtonElement>('.demo-button')!;
   const imageDialog = main.querySelector<HTMLDialogElement>('#image-recommendation-dialog')!;
   const dialogImagePermission = main.querySelector<HTMLInputElement>('#allow-vrchat-images-dialog')!;
   const imageDialogContinue = imageDialog.querySelector<HTMLButtonElement>('.image-recommendation-continue')!;
@@ -190,6 +191,7 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
   function syncImagePermission(): void {
     const allowed = getVRChatImagesAllowed();
     imagePermission.checked = dialogImagePermission.checked = allowed;
+    demoButton.setAttribute('aria-haspopup', allowed ? 'false' : 'dialog');
     if (!allowed) imagesEnabledOnLanding = false;
     imageTooltip.hidden = allowed && !imagesEnabledOnLanding && !!imageTooltip.closest('.import-panel')?.classList.contains('is-ready');
     imageDialogContinue.textContent = allowed ? 'Continue with images' : 'Continue without images';
@@ -273,7 +275,6 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
     history.replaceState(null, '', '#site-information');
   });
   const button = main.querySelector<HTMLButtonElement>('.journey-button')!;
-  const demoButton = main.querySelector<HTMLButtonElement>('.demo-button')!;
   const input = main.querySelector<HTMLInputElement>('.file-input')!;
   const status = main.querySelector<HTMLParagraphElement>('.import-status')!;
   let checker = initialChecker;
@@ -539,13 +540,17 @@ export function createLandingPage(initialChecker = createDatabaseChecker()): HTM
     if (!prepared && !running) startBackground();
     startRecap();
   });
-  demoButton.addEventListener('click', () => openImageRecommendation('demo'));
+  function startDemo(): void {
+    setSource('demo');
+    startRecap();
+  }
+  demoButton.addEventListener('click', () => {
+    if (getVRChatImagesAllowed()) startDemo();
+    else openImageRecommendation('demo');
+  });
   imageDialogContinue.addEventListener('click', () => {
     imageDialog.close();
-    if (imageRecommendationSource === 'demo') {
-      setSource('demo');
-      startRecap();
-    }
+    if (imageRecommendationSource === 'demo') startDemo();
   });
   function startRecap() {
     opening.prepareAudio();

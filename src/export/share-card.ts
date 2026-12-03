@@ -14,12 +14,14 @@ export interface ShareCardData {
 export interface ShareFriendRegion { userId: string; name: string; x: number; y: number; width: number; height: number; circle: boolean }
 export interface ShareCardOptions { onFriendRegion?: (region: ShareFriendRegion) => void; name: string; picture?: HTMLImageElement; friendNames: boolean; gradientColor?: string; shadowColor?: string; worldImages?: ReadonlyMap<string, HTMLImageElement>; friendImages?: ReadonlyMap<string, HTMLImageElement> }
 const podiumColors = ['#f6cc68', '#d6dce7', '#e4a678'];
+const siteAddress = 'blackpearlmae.github.io/VRCX-Rewind-2026/';
 const number = (value: number | undefined, digits = 0) => value === undefined || !Number.isFinite(value) ? '—' : value.toLocaleString('de-DE', { maximumFractionDigits: digits });
 const sum = (values: readonly { value: number | null }[] | undefined) => values?.some(v => v.value !== null) ? values.reduce((n,v) => n + (v.value ?? 0), 0) : undefined;
 
 /** The canvas is both preview and export, so the downloaded PNG has the same layout. */
 export function drawShareCard(canvas: HTMLCanvasElement, kind: ShareCardKind, data: ShareCardData, options: ShareCardOptions) {
   const outerMargin=20;
+  const frameInset=25;
   const cardHeight=kind==='highlights' ? 2440 : 1350;
   canvas.width = 1080+outerMargin*2; canvas.height = cardHeight+outerMargin*2;
   delete canvas.dataset.worldsWinnerLayout;
@@ -117,7 +119,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, kind: ShareCardKind, da
   c.fillStyle=topGlow;c.fillRect(-outerMargin,-outerMargin,canvas.width,canvas.height);
   // Static halftone: larger dark dots as the selected gradient fades out.
   // Paint once into the card itself so preview and PNG have identical dots.
-  c.save();c.beginPath();c.rect(25,25,1030,cardHeight-50);c.clip();
+  c.save();c.beginPath();c.rect(frameInset,frameInset,1030,cardHeight-frameInset*2);c.clip();
   for(let row=0,y=12;y<cardHeight;y+=24,row++) {
     for(let x=12+(row%2)*12;x<1080;x+=24) {
       const distance=Math.min(Math.hypot(x-1020,y-(cardHeight-90))/1000,Math.hypot(x-60,y-90)/850);
@@ -129,7 +131,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, kind: ShareCardKind, da
     }
   }
   c.restore();
-  c.strokeStyle = '#ffffff25'; c.lineWidth=1; c.strokeRect(24.5,24.5,1031,cardHeight-49);
+  c.strokeStyle = '#ffffff25'; c.lineWidth=1; c.strokeRect(frameInset-.5,frameInset-.5,1031,cardHeight-frameInset*2+1);
   const cardTitle=kind==='worlds' ? 'YOUR WORLDS' : kind==='friends' ? 'YOUR FRIENDS' : kind==='highlights' ? 'YOUR REWIND' : 'YOUR YEAR';
   c.save();c.shadowColor='#000000b3';c.shadowBlur=8;c.shadowOffsetX=2;c.shadowOffsetY=3;
   text(cardTitle,64,90,44,accent,'700',560);c.restore();
@@ -258,7 +260,6 @@ export function drawShareCard(canvas: HTMLCanvasElement, kind: ShareCardKind, da
         text(options.friendNames ? detail : 'Name and details hidden',x+84,2347,21,'#b9bec7','400',360);
       } else text(page?.rankingStatus==='ready' ? 'None recorded' : 'Not available',x+18,2332,23,'#b4b5bf','400',428);
     }
-    c.save();c.textAlign='center';text('VRCX REWIND 2026 · YOUR YEAR, TOGETHER',540,2406,18,'#b9bec7','700',952);c.restore();
   } else if (kind === 'worlds') {
     c.save();c.translate(0,-70);
     const time=w('time'), visits=w('visits');
@@ -484,6 +485,12 @@ export function drawShareCard(canvas: HTMLCanvasElement, kind: ShareCardKind, da
     statsRanking(676,'TIME IN WORLDS',w('time')?.entries.slice(0,3).map(entry=>({name:entry.name,hours:entry.value,image:options.worldImages?.get(entry.worldId)})) ?? [],!!w('time'));
     c.restore();
   }
+  c.save();
+  c.textAlign = 'left';
+  c.textBaseline = 'middle';
+  c.globalAlpha = .65;
+  text(siteAddress, frameInset, cardHeight - 2, 26, accent, '700', 952);
+  c.restore();
   c.restore();
   canvas.setAttribute('role','img'); canvas.setAttribute('aria-label',spoken.join('. '));
 }

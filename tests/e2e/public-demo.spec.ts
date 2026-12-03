@@ -51,7 +51,7 @@ for (const port of [4173, 4174]) test(`fictional demo fills every section and sh
   expect(requests).toEqual([]); expect(errors).toEqual([]);
 });
 
-test('Try demo shows the optional image disclaimer before opening the recap', async ({ page }) => {
+test('Try demo shows the image disclaimer only while pictures are off', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await enterSite(page);
@@ -73,4 +73,10 @@ test('Try demo shows the optional image disclaimer before opening the recap', as
   await disclaimer.getByRole('button', { name: 'Continue with images' }).click();
   await expect(story).toBeVisible();
   await expect(page.locator('#allow-vrchat-images')).toBeChecked();
+
+  await page.getByRole('button', { name: 'Back to start' }).click();
+  await expect(demo).toHaveAttribute('aria-haspopup', 'false');
+  await demo.click();
+  await expect(story).toBeVisible();
+  await expect(disclaimer).toBeHidden();
 });
